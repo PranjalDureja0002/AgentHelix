@@ -1,0 +1,30 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# ---- Runtime data (SQLite DBs + generated OKF bundles) — recreated on startup ----
+/data/
+
+# ---- Node / frontend ----
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# ---- Env / secrets ----
+.env
+.env.*
+!.env.example
+frontend/.env
+!frontend/.env.example
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+*.log

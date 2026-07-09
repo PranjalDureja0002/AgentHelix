@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="sheen" x1="2" y1="4" x2="30" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2f6dff"/>
+      <stop offset="48%" stop-color="#7c5cdb"/>
+      <stop offset="100%" stop-color="#e26fb0"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#sheen)"/>
+  <g stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <circle cx="16" cy="8" r="2.1" fill="#ffffff" stroke="none"/>
+    <circle cx="8" cy="24" r="2.1" fill="#ffffff" stroke="none"/>
+    <circle cx="24" cy="24" r="2.1" fill="#ffffff" stroke="none"/>
+    <path d="M16 10v6m0 0l-6.6 6M16 16l6.6 6"/>
+  </g>
+</svg>
