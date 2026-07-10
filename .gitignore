@@ -16,6 +16,11 @@ backend/data/
 *.sqlite
 *.sqlite3
 
+# ---- Heavy media (keep local; use Git LFS if versioning is needed) ----
+*.mp4
+*.mov
+*.webm
+
 # ---- Node / frontend ----
 frontend/node_modules/
 frontend/dist/

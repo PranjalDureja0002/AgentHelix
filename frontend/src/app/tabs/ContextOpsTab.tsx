@@ -193,18 +193,12 @@ export function ContextOpsTab() {
 
   return (
     <div className="space-y-8">
-      <div className="relative overflow-hidden rounded-3xl border border-ink-900/[0.08] bg-white p-6 shadow-card-soft sm:p-8">
-        <div className="pointer-events-none absolute -right-10 -top-20 h-72 w-72 rounded-full opacity-60 blur-3xl" style={{ background: 'radial-gradient(circle,#c9b6f2,transparent 70%)' }} />
-        <div className="pointer-events-none absolute -bottom-24 right-52 h-64 w-64 rounded-full opacity-50 blur-3xl" style={{ background: 'radial-gradient(circle,#aed3f4,transparent 70%)' }} />
-        <div className="relative">
-          <TabHeader
-            eyebrow="Context Pulse"
-            title={<>Keep the lake <span className="text-sheen">alive</span></>}
-            sub="One hub for every dynamic change. Enable Change Data Capture so structured database edits flow in automatically, and let policy-document updates be diffed and merged — approved by voice or text. Every change is versioned, linked, and logged."
-            right={<Badge tone="human"><Waypoints size={13} /> live sync · speech-assisted</Badge>}
-          />
-        </div>
-      </div>
+      <TabHeader
+        eyebrow="Context Pulse"
+        title={<>Keep the lake <span className="text-sheen">alive</span></>}
+        sub="One hub for every dynamic change. Enable Change Data Capture so structured database edits flow in automatically, and let policy-document updates be diffed and merged — approved by voice or text. Every change is versioned, linked, and logged."
+        right={<Badge tone="human"><Waypoints size={13} /> live sync · speech-assisted</Badge>}
+      />
 
       {!canRun && <div className="rounded-xl border border-warn/30 bg-warn/[0.06] p-3.5 text-[13px] text-warn">Applying changes requires the Creator or Admin persona (top-right).</div>}
 

@@ -48,24 +48,12 @@ export function ConnectorsTab() {
 
   return (
     <div className="space-y-9">
-      <div className="relative overflow-hidden rounded-3xl border border-ink-900/[0.08] bg-white p-6 shadow-card-soft sm:p-8">
-        <div
-          className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full opacity-60 blur-3xl"
-          style={{ background: 'radial-gradient(circle,#aed3f4,transparent 70%)' }}
-        />
-        <div
-          className="pointer-events-none absolute -bottom-24 right-40 h-64 w-64 rounded-full opacity-50 blur-3xl"
-          style={{ background: 'radial-gradient(circle,#d3c3f1,transparent 70%)' }}
-        />
-        <div className="relative">
-          <TabHeader
-            eyebrow="Context Connect"
-            title={<>Connect your <span className="text-sheen">enterprise data</span></>}
-            sub="Structured systems and document stores read in place — never copied. Connect PostgreSQL and a document Directory, then compile BOTH into one governed Context Lake."
-            right={<Badge tone="info"><Database size={13} />{sources.data?.length ?? 0} configured</Badge>}
-          />
-        </div>
-      </div>
+      <TabHeader
+        eyebrow="Context Connect"
+        title={<>Connect your <span className="text-sheen">enterprise data</span></>}
+        sub="Structured systems and document stores read in place — never copied. Connect PostgreSQL and a document Directory, then compile BOTH into one governed Context Lake."
+        right={<Badge tone="info"><Database size={13} />{sources.data?.length ?? 0} configured</Badge>}
+      />
 
       {banner && (
         <div className={clsx('flex items-center gap-2.5 rounded-xl border p-3.5 text-[13px]', banner.ok ? 'border-ok/30 bg-ok/[0.06] text-ok' : 'border-danger/30 bg-danger/[0.06] text-danger')}>

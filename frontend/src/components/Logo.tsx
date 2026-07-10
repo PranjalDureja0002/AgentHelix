@@ -1,5 +1,6 @@
 import { clsx } from '../lib/format'
 import { BRAND } from '../brand'
+import pwcWordmark from '../pwc-assets/pwc-com-wordmark.png'
 
 export function Logo({
   className,
@@ -10,43 +11,23 @@ export function Logo({
   subtitle?: string
   size?: number
 }) {
-  const markSize = size
-  const wordmarkSize = Math.max(15, Math.round(size * 0.56))
   return (
-    <div className={clsx('flex items-center gap-3', className)}>
+    <div className={clsx('flex items-center gap-2.5', className)}>
+      <img
+        src={pwcWordmark}
+        alt="PwC"
+        className="w-auto shrink-0 select-none"
+        style={{ height: Math.round(size * 0.74) }}
+      />
+      <span className="w-px shrink-0 rounded-full bg-ink-900/15" style={{ height: Math.round(size * 0.6) }} aria-hidden="true" />
       <span
-        className="inline-flex shrink-0 select-none items-center justify-center rounded-[9px] text-white"
-        style={{
-          width: markSize,
-          height: markSize,
-          background: 'linear-gradient(115deg,#2f6dff 0%,#7c5cdb 48%,#e26fb0 100%)',
-        }}
-        aria-hidden="true"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width={markSize * 0.58}
-          height={markSize * 0.58}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="12" cy="5" r="2" />
-          <circle cx="5" cy="19" r="2" />
-          <circle cx="19" cy="19" r="2" />
-          <path d="M12 7v5m0 0l-5.5 5M12 12l5.5 5" />
-        </svg>
-      </span>
-      <span
-        className="font-serif font-bold tracking-tight text-ink-900"
-        style={{ fontSize: wordmarkSize }}
+        className="font-serif font-bold leading-none tracking-tight text-ink-900"
+        style={{ fontSize: Math.max(14, Math.round(size * 0.52)) }}
       >
         {BRAND.name}
       </span>
       {subtitle && (
-        <span className="hidden rounded-md border border-ink-900/[0.10] bg-white px-2.5 py-1 font-mono text-[9.5px] font-medium uppercase tracking-[0.18em] text-ink-500 sm:inline-block">
+        <span className="hidden rounded-md border border-ink-900/[0.10] bg-white px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-500 sm:inline-block">
           {subtitle}
         </span>
       )}

@@ -48,18 +48,24 @@ export function TabHeader({
   className?: string
 }) {
   return (
-    <div className={clsx('flex flex-wrap items-end justify-between gap-x-6 gap-y-4', className)}>
-      <div className="max-w-2xl">
-        <div className="inline-flex items-center gap-2 rounded-full border border-ink-900/[0.07] bg-white px-3 py-1 shadow-[0_1px_2px_rgba(20,23,28,0.05)]">
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'linear-gradient(115deg,#2f6dff,#7c5cdb,#e26fb0)' }} />
-          <span className="text-[11.5px] font-semibold tracking-tight text-ink-700">{eyebrow}</span>
+    <div className={clsx('relative overflow-hidden rounded-3xl border border-ink-900/[0.07] bg-white shadow-card-soft', className)}>
+      {/* ambient premium backdrop */}
+      <div className="pointer-events-none absolute inset-0 bg-dots opacity-50" />
+      <div className="pointer-events-none absolute -right-20 -top-28 h-72 w-72 rounded-full blur-3xl" style={{ background: 'radial-gradient(circle,#c7d9ff 0%,transparent 62%)' }} />
+      <div className="pointer-events-none absolute -bottom-28 left-28 h-56 w-56 rounded-full opacity-60 blur-3xl" style={{ background: 'radial-gradient(circle,#e6d3f2 0%,transparent 62%)' }} />
+      <div className="relative flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-6 sm:p-8">
+        <div className="max-w-2xl">
+          <div className="inline-flex items-center gap-2 rounded-full border border-ink-900/[0.07] bg-white px-3 py-1 shadow-[0_1px_2px_rgba(20,23,28,0.05)]">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'linear-gradient(115deg,#2f6dff,#7c5cdb,#e26fb0)' }} />
+            <span className="text-[11.5px] font-semibold tracking-tight text-ink-700">{eyebrow}</span>
+          </div>
+          <h1 className="mt-4 font-serif text-[30px] font-normal leading-[1.05] tracking-[-0.014em] text-ink-900 sm:text-[40px]">
+            {title}
+          </h1>
+          {sub && <p className="mt-3.5 max-w-xl text-[14.5px] leading-relaxed text-ink-500">{sub}</p>}
         </div>
-        <h1 className="mt-4 font-serif text-[31px] font-normal leading-[1.07] tracking-[-0.012em] text-ink-900 sm:text-[42px]">
-          {title}
-        </h1>
-        {sub && <p className="mt-3.5 max-w-xl text-[15px] leading-relaxed text-ink-500">{sub}</p>}
+        {right && <div className="relative flex flex-wrap items-center gap-2">{right}</div>}
       </div>
-      {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </div>
   )
 }

@@ -39,12 +39,15 @@ export function Sidebar() {
 
       <div className="flex-1" />
 
-      <div className="m-3 rounded-2xl border border-ink-900/[0.07] bg-paper-50 p-3.5">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-400">Knowledge layer</div>
-        <div className="mt-1.5 text-[12.5px] font-semibold text-ink-800">OKF-native · git-backed</div>
-        <div className="mt-0.5 text-[11px] leading-relaxed text-ink-400">
-          No Neo4j. Governed by RBAC, human approval, and the Anti-Pattern Shield.
+      <div className="m-3 space-y-2.5">
+        <div className="relative overflow-hidden rounded-2xl border border-ink-900/[0.07] p-3.5" style={{ background: 'linear-gradient(135deg,rgba(47,109,255,0.06),rgba(124,92,219,0.05))' }}>
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-brand-600">Knowledge layer</div>
+          <div className="mt-1.5 text-[12.5px] font-semibold text-ink-800">OKF-native · git-backed</div>
+          <div className="mt-0.5 text-[11px] leading-relaxed text-ink-500">
+            No Neo4j. Governed by RBAC, human approval, and the Anti-Pattern Shield.
+          </div>
         </div>
+        <div className="px-1 text-[10px] font-medium text-ink-300">© 2026 PwC. A PwC product.</div>
       </div>
     </aside>
   )
