@@ -19,8 +19,9 @@ from sqlalchemy import text as sqltext
 from sqlalchemy.orm import Session
 
 from . import llm, models
-from .compiler import compile_product
+from .compiler import _concepts_for, compile_product
 from .db import get_source_engine
+from .llm import provider
 from .shield import check_sql
 
 # roles allowed to see confidential/PII metrics (stand-in for fine-grained entitlements)
@@ -46,7 +47,9 @@ def _match_metric(question: str, metrics: list[dict]) -> tuple[dict | None, int]
             score += 3
         if score > best_score:
             best, best_score = m, score
-    return (best, best_score) if best_score > 0 else (None, 0)
+    # require a strong signal — weak single-token overlaps fall through to
+    # governed free-form SQL rather than (mis)routing to an unrelated metric
+    return (best, best_score) if best_score >= 2 else (None, 0)
 
 
 def _jsonify(rows: list[list]) -> list[list]:
@@ -68,7 +71,7 @@ def _format_rows(question: str, columns: list[str], rows: list[list]) -> str:
 
 
 def answer_question(db: Session, question: str, product: models.ContextProduct,
-                    user: models.User) -> dict:
+                    user: models.User, engine=None, gate_unapproved: bool = True) -> dict:
     bundle = db.get(models.Bundle, product.bundle_id)
     briefing = compile_product(db, product)
     metrics = briefing["metrics"]
@@ -98,6 +101,9 @@ def answer_question(db: Session, question: str, product: models.ContextProduct,
         return state
 
     metric, score = _match_metric(question, metrics)
+    # external consumers fall through to governed free-form SQL on unapproved metrics
+    if metric and metric["status"] != models.ConceptStatus.APPROVED and not gate_unapproved:
+        metric = None
     if metric:
         state["retrieved"] = [metric["path"]]
         state["evidence"] = [{"concept": metric["path"], "title": metric["title"]}]
@@ -149,7 +155,7 @@ def answer_question(db: Session, question: str, product: models.ContextProduct,
         return finish()
 
     try:
-        with get_source_engine().connect() as conn:
+        with (engine or get_source_engine()).connect() as conn:
             res = conn.execute(sqltext(state["sql"]))
             columns = list(res.keys())
             rows = [list(r) for r in res.fetchall()]
@@ -162,3 +168,76 @@ def answer_question(db: Session, question: str, product: models.ContextProduct,
     state["rows"] = _jsonify(rows[:200])
     state["answer"] = llm.synthesize(question, columns, _jsonify(rows)) or _format_rows(question, columns, rows)
     return finish()
+
+
+# --------------------------------------------------------------------------- #
+#  Grounded answer + LLM-as-judge — used by golden tests so they exercise the
+#  SAME behavior an external agent gets (documents + governed data, not SQL only).
+# --------------------------------------------------------------------------- #
+def _retrieve_concepts(db: Session, product: models.ContextProduct, question: str, k: int = 3) -> list[models.Concept]:
+    qt = _tokens(question)
+    scored: list[tuple[int, models.Concept]] = []
+    for c in _concepts_for(db, product):
+        if getattr(c, "is_stub", False):
+            continue
+        toks = _tokens(f"{c.title} {c.description} {' '.join(c.tags or [])} {c.body}")
+        s = len(qt & toks)
+        if c.title and (qt & _tokens(c.title)):
+            s += 3
+        if s > 0:
+            scored.append((s, c))
+    scored.sort(key=lambda x: -x[0])
+    return [c for _, c in scored[:k]]
+
+
+def answer_grounded(db: Session, question: str, product: models.ContextProduct,
+                    user: models.User, engine=None) -> dict:
+    """Full grounded answer: governed SQL data (if any) + retrieved OKF concepts
+    (including policy documents) synthesized by the LLM — mirrors the copilot."""
+    data = answer_question(db, question, product, user, engine=engine, gate_unapproved=False)
+    concepts = _retrieve_concepts(db, product, question, k=3)
+    ctx = [f"## {c.title} ({c.type})\n{(c.body or c.description or '').strip()[:1500]}" for c in concepts]
+    if data.get("sql") and data.get("outcome") == "answered":
+        ctx.append(f"## GOVERNED DATA RESULT\nSQL:\n{data['sql']}\nPlatform summary: {data.get('answer')}")
+
+    final = None
+    if ctx and provider.available():
+        system = ("Answer the QUESTION using ONLY the CONTEXT (governed OKF concepts and, if present, a governed "
+                  "SQL data result). Be concise and specific. For a policy question, answer from the CURRENT version "
+                  "and note what changed versus any superseded version and the effective date. If the context lacks "
+                  "the answer, say so plainly.")
+        final = provider.chat(system, f"CONTEXT:\n{chr(10).join(ctx)}\n\nQUESTION: {question}",
+                              temperature=0.1, max_tokens=500)
+    if not final:
+        final = data.get("answer")
+    return {"answer": final or "", "data": data, "concepts": [c.path for c in concepts]}
+
+
+def judge_answer(question: str, expected: str | None, answer: str) -> dict:
+    """LLM-as-judge: semantic pass/fail + 0..1 score, not exact-string matching.
+    Deterministic fallback keeps it working with no LLM."""
+    a = (answer or "").strip()
+    if not a:
+        return {"passed": False, "score": 0.0, "reason": "no answer produced"}
+    if provider.available():
+        system = (
+            "You are a strict QA judge for a governed knowledge assistant. Decide if the ACTUAL answer correctly "
+            "and responsively answers the QUESTION. If an EXPECTED answer/criterion is given, ACTUAL must be "
+            "semantically consistent with it (NOT necessarily word-for-word). If EXPECTED is empty, pass only if "
+            "ACTUAL gives a real, grounded answer (NOT 'I don't know', 'None', an error, or a list of what it could "
+            "answer). Return STRICT JSON {\"score\": 0.0-1.0, \"pass\": true|false, \"reason\": \"one short sentence\"}.")
+        user = (f"QUESTION: {question}\nEXPECTED: {expected or '(none given - judge responsiveness & grounding)'}\n"
+                f"ACTUAL: {answer}\nJSON:")
+        out = provider.chat_json(system, user, temperature=0.0, max_tokens=250)
+        if isinstance(out, dict) and ("pass" in out or "score" in out):
+            score = float(out.get("score", 0) or 0)
+            passed = bool(out.get("pass", score >= 0.6))
+            return {"passed": passed, "score": round(score, 2), "reason": str(out.get("reason", ""))[:300]}
+    # deterministic fallback
+    low = a.lower()
+    if expected:
+        ok = expected.lower() in low
+        return {"passed": ok, "score": 1.0 if ok else 0.0,
+                "reason": "matched expected" if ok else "expected value not found"}
+    bad = any(x in low for x in ("i couldn't", "i can't", "cannot", "no match", "don't know", ": none", "notice_period: none"))
+    return {"passed": not bad, "score": 0.0 if bad else 0.75, "reason": "unresponsive" if bad else "answered"}

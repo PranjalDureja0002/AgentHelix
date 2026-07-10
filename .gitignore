@@ -10,6 +10,11 @@ env/
 
 # ---- Runtime data (SQLite DBs + generated OKF bundles) — recreated on startup ----
 /data/
+backend/data/
+# local SQLite databases (source/demo DBs) — never commit binaries
+*.db
+*.sqlite
+*.sqlite3
 
 # ---- Node / frontend ----
 frontend/node_modules/

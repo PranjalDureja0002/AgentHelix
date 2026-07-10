@@ -206,6 +206,11 @@ class ContextProduct(Base):
     status: Mapped[str] = mapped_column(String(30), default=ProductStatus.DRAFT)
     concept_paths: Mapped[list] = mapped_column(JSON, default=list)  # curated subset
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    # Sharing gate — a product is invisible to external consumers until an owner
+    # publishes AND shares it. The share_token authenticates agent developers.
+    shared: Mapped[bool] = mapped_column(Boolean, default=False)
+    share_token: Mapped[str | None] = mapped_column(String(64), default=None)
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class ProductVersion(Base):
@@ -231,6 +236,8 @@ class GoldenTest(Base):
     expected: Mapped[str | None] = mapped_column(Text, default=None)
     last_result: Mapped[str | None] = mapped_column(String(20), default=None)  # pass | fail | unknown
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    last_answer: Mapped[str | None] = mapped_column(Text, default=None)  # actual answer from last run
+    last_score: Mapped[float | None] = mapped_column(Float, default=None)  # LLM-judge score 0..1
 
 
 # --------------------------------------------------------------------------- #
@@ -362,6 +369,21 @@ class CdcState(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class DocumentWatch(Base):
+    """A watched drop-folder: auto-detects new/updated documents and queues them
+    for human-approved incorporation via Context Ops (detect auto, apply on approval)."""
+
+    __tablename__ = "document_watches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id"), unique=True, index=True)
+    directory: Mapped[str] = mapped_column(String(600))
+    seen: Mapped[dict] = mapped_column(JSON, default=dict)  # {filename: "size:mtime"} already reviewed
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
 
@@ -378,5 +400,5 @@ __all__ = [
     "Workspace", "User", "Bundle", "Concept", "ConceptLink",
     "ContextProduct", "ProductVersion", "GoldenTest",
     "ChangeRequest", "Approval", "AntiPattern", "DecisionLedger", "Connector", "DataSource",
-    "CdcState", "AuditLog",
+    "CdcState", "DocumentWatch", "AuditLog",
 ]

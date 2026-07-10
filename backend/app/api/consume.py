@@ -11,16 +11,35 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import datasource as ds_svc
 from .. import models
 from ..compiler import _concepts_for, compile_product
 from ..db import get_db
 from ..rbac import require
+from ..talk import answer_question
 
 router = APIRouter(prefix="/consume", tags=["consumption"])
 _WORD = re.compile(r"[a-z0-9]+")
+
+
+def _engine_for_bundle(db: Session, bundle_id: int):
+    """Resolve the live engine of the source the bundle was compiled from, so the
+    governed query runs against the RIGHT database (Neon or local), not a default.
+    Skips CDC states whose data source has since been deleted; prefers the newest."""
+    states = db.scalars(select(models.CdcState).where(
+        models.CdcState.bundle_id == bundle_id).order_by(models.CdcState.id.desc())).all()
+    for st in states:
+        ds = db.get(models.DataSource, st.datasource_id)
+        if ds and ds.kind in ("postgres", "sqlite"):
+            try:
+                return ds_svc.get_engine(ds)
+            except Exception:
+                continue
+    return None
 
 
 def _tok(s: str) -> set[str]:
@@ -28,17 +47,37 @@ def _tok(s: str) -> set[str]:
 
 
 def _product(db: Session, slug: str | None) -> models.ContextProduct:
-    p = (db.scalar(select(models.ContextProduct).where(models.ContextProduct.slug == slug)) if slug
-         else db.scalar(select(models.ContextProduct).order_by(models.ContextProduct.id)))
-    if p is None:
-        raise HTTPException(404, "context product not found")
-    return p
+    # Only SHARED products are reachable through the consumption gateway — an
+    # unpublished / unshared lake is invisible to external agents.
+    q = select(models.ContextProduct).where(models.ContextProduct.shared == True)  # noqa: E712
+    if slug:
+        q = q.where(models.ContextProduct.slug == slug)
+    prods = db.scalars(q.order_by(models.ContextProduct.id.desc())).all()
+    if not prods:
+        raise HTTPException(404, "context product not found or not shared")
+    # if several products share a slug (duplicate bundles), prefer the one whose
+    # bundle has a live source (CDC-linked); else the newest
+    for p in prods:
+        if db.scalar(select(models.CdcState).where(models.CdcState.bundle_id == p.bundle_id)):
+            return p
+    return prods[0]
 
 
 @router.get("/products")
 def products(db: Session = Depends(get_db), _=Depends(require("consume"))) -> list[dict]:
-    rows = db.scalars(select(models.ContextProduct).order_by(models.ContextProduct.id)).all()
-    return [{"slug": p.slug, "name": p.name, "purpose": p.purpose, "status": p.status} for p in rows]
+    from sqlalchemy import func
+
+    rows = db.scalars(select(models.ContextProduct).where(
+        models.ContextProduct.shared == True).order_by(models.ContextProduct.id)).all()  # noqa: E712
+    out = []
+    for p in rows:
+        q = select(func.count(models.Concept.id)).where(
+            models.Concept.bundle_id == p.bundle_id, models.Concept.is_stub == False)  # noqa: E712
+        if p.concept_paths:  # curated subset — count only concepts actually in scope
+            q = q.where(models.Concept.path.in_(p.concept_paths))
+        n = db.scalar(q) or 0
+        out.append({"slug": p.slug, "name": p.name, "purpose": p.purpose, "status": p.status, "concepts": n})
+    return out
 
 
 @router.get("/products/{slug}/pack")
@@ -95,6 +134,30 @@ def concept(path: str = Query(...), product: str | None = None,
             "frontmatter": c.frontmatter, "body": c.body, "citation": f"{p.slug}:{c.path}"}
 
 
+class DataReq(BaseModel):
+    question: str
+    product: str | None = None
+
+
+@router.post("/data")
+def data(body: DataReq, db: Session = Depends(get_db),
+         user: models.User = Depends(require("consume"))) -> dict:
+    """Governed data gateway — the platform generates SQL from the OKF context,
+    passes the Anti-Pattern Shield, runs it read-only against the source, and
+    returns rows + citations. This is how an EXTERNAL copilot gets *live* data
+    without a copy, and why its answers change after CDC re-derives."""
+    p = _product(db, body.product)
+    eng = _engine_for_bundle(db, p.bundle_id)
+    res = answer_question(db, body.question, p, user, engine=eng, gate_unapproved=False)
+    return {
+        "question": body.question, "product": p.slug, "answer": res.get("answer"),
+        "sql": res.get("sql"), "columns": res.get("columns"), "rows": res.get("rows"),
+        "source": res.get("source"), "confidence": res.get("confidence"),
+        "outcome": res.get("outcome"), "citations": res.get("retrieved") or [],
+        "ledger_id": res.get("ledger_id"),
+    }
+
+
 @router.get("/mcp")
 def mcp_manifest() -> dict:
     """MCP-style tool manifest describing how an agent consumes the Context Lake."""
@@ -108,5 +171,6 @@ def mcp_manifest() -> dict:
             {"name": "get_pack", "description": "Compiled briefing pack (metrics, glossary, rules, anti-patterns).", "http": "GET /consume/products/{slug}/pack"},
             {"name": "search_context", "description": "Search concepts; returns paths, snippets and citations.", "http": "GET /consume/search?q=&product="},
             {"name": "get_concept", "description": "Fetch one concept's full OKF content.", "http": "GET /consume/concept?path=&product="},
+            {"name": "query_data", "description": "Ask a data question; the platform generates governed SQL, shields it, runs it read-only, and returns rows + citations.", "http": "POST /consume/data {question, product}"},
         ],
     }

@@ -7,6 +7,8 @@ covers compile → golden-test → publish (the human-approved release gate).
 from __future__ import annotations
 
 import hashlib
+import re
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,10 +17,10 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .compiler import compile_product
+from .llm import provider
 from .okf import (
     OKFConcept,
     extract_links,
-    generate_root_index,
     is_reserved,
     load_bundle,
     make_concept,
@@ -26,9 +28,10 @@ from .okf import (
     to_markdown,
     validate_bundle,
     write_concept,
+    write_indexes,
 )
 from .services import bundle_okf_concepts, sync_bundle
-from .talk import answer_question
+from .talk import answer_grounded, answer_question, judge_answer
 
 CS = models.ConceptStatus
 
@@ -50,8 +53,7 @@ def _regenerate_index(db: Session, bundle: models.Bundle) -> None:
             models.Concept.bundle_id == bundle.id, models.Concept.is_stub == False  # noqa: E712
         )
     ).all()
-    idx = generate_root_index([_okc(r) for r in rows], bundle.name)
-    (Path(bundle.path) / "index.md").write_text(idx, encoding="utf-8")
+    write_indexes(bundle.path, [_okc(r) for r in rows], bundle.name)
 
 
 def _rebuild_links_for(db: Session, bundle: models.Bundle, c: models.Concept) -> None:
@@ -254,23 +256,79 @@ def _system_user(db: Session) -> models.User:
     return db.scalar(select(models.User).where(models.User.role == models.Role.ADMIN).order_by(models.User.id))
 
 
+def _engine_for_bundle(db: Session, bundle_id: int):
+    """Live source engine the bundle was compiled from, so golden data questions
+    run against the real DB (mirrors the consumption gateway)."""
+    from . import datasource as ds_svc
+
+    states = db.scalars(select(models.CdcState).where(
+        models.CdcState.bundle_id == bundle_id).order_by(models.CdcState.id.desc())).all()
+    for st in states:
+        ds = db.get(models.DataSource, st.datasource_id)
+        if ds and ds.kind in ("postgres", "sqlite"):
+            try:
+                return ds_svc.get_engine(ds)
+            except Exception:
+                continue
+    return None
+
+
+def add_golden_test(db: Session, product: models.ContextProduct, question: str,
+                    expected: str | None = None) -> models.GoldenTest:
+    gt = models.GoldenTest(product_id=product.id, question=question.strip(), expected=(expected or None))
+    db.add(gt)
+    db.commit()
+    db.refresh(gt)
+    return gt
+
+
+def add_golden_tests(db: Session, product: models.ContextProduct, items: list[dict]) -> list[models.GoldenTest]:
+    """Bulk-add golden tests (e.g. imported from a CSV/Excel suite). One commit."""
+    created: list[models.GoldenTest] = []
+    for it in items:
+        q = (it.get("question") or "").strip()
+        if not q:
+            continue
+        gt = models.GoldenTest(product_id=product.id, question=q, expected=(it.get("expected") or None))
+        db.add(gt)
+        created.append(gt)
+    if created:
+        db.commit()
+        for gt in created:
+            db.refresh(gt)
+    return created
+
+
+def delete_golden_test(db: Session, product: models.ContextProduct, gid: int) -> dict:
+    gt = db.get(models.GoldenTest, gid)
+    if gt and gt.product_id == product.id:
+        db.delete(gt)
+        db.commit()
+        return {"deleted": True}
+    return {"deleted": False}
+
+
 def run_golden_tests(db: Session, product: models.ContextProduct) -> dict:
+    """Run each golden test through the full grounded pipeline (documents + data,
+    like the copilot), then score it with an LLM-as-judge (semantic, not exact
+    string). Persists the actual answer + score for the UI."""
     tester = _system_user(db)
+    engine = _engine_for_bundle(db, product.bundle_id)
     tests = db.scalars(select(models.GoldenTest).where(models.GoldenTest.product_id == product.id)).all()
     results = []
     passed = 0
     for gt in tests:
-        res = answer_question(db, gt.question, product, tester)
-        ans = (res.get("answer") or "").lower()
-        if gt.expected:
-            ok = gt.expected.lower() in ans
-        else:
-            ok = res.get("outcome") == "answered"
-        gt.last_result = "pass" if ok else "fail"
+        res = answer_grounded(db, gt.question, product, tester, engine=engine)
+        answer = res.get("answer") or ""
+        verdict = judge_answer(gt.question, gt.expected, answer)
+        gt.last_result = "pass" if verdict["passed"] else "fail"
+        gt.last_answer = answer[:2000]
+        gt.last_score = verdict["score"]
         gt.last_run_at = datetime.now(timezone.utc)
-        passed += 1 if ok else 0
-        results.append({"id": gt.id, "question": gt.question, "result": gt.last_result,
-                        "outcome": res.get("outcome")})
+        passed += 1 if verdict["passed"] else 0
+        results.append({"id": gt.id, "question": gt.question, "expected": gt.expected,
+                        "answer": answer, "result": gt.last_result,
+                        "score": verdict["score"], "reason": verdict["reason"]})
     db.commit()
     return {"total": len(tests), "passed": passed, "failed": len(tests) - passed, "results": results}
 
@@ -314,6 +372,118 @@ def publish_product(db: Session, product: models.ContextProduct, decided_by: str
     db.commit()
     return {"published": True, "version": version, "export_path": export_path,
             "conformance": conformance, "golden": golden}
+
+
+def share_product(db: Session, product: models.ContextProduct, actor: str, enable: bool = True) -> dict:
+    """Flip a product's sharing gate. Only a PUBLISHED product may be shared —
+    that's what makes it visible to external agents through the Consumption API.
+    Generates a stable share token (the credential agent developers embed)."""
+    if enable:
+        if product.status != models.ProductStatus.PUBLISHED:
+            return {"shared": False, "reason": "Publish the product before sharing it."}
+        product.shared = True
+        if not product.share_token:
+            product.share_token = secrets.token_hex(16)
+        product.shared_at = datetime.now(timezone.utc)
+        action = "product.share"
+    else:
+        product.shared = False
+        product.shared_at = None
+        action = "product.unshare"
+    db.add(models.AuditLog(actor=actor, action=action, subject=product.slug))
+    db.commit()
+    db.refresh(product)
+    return {
+        "shared": product.shared, "share_token": product.share_token,
+        "shared_at": product.shared_at.isoformat() if product.shared_at else None,
+    }
+
+
+# --------------------------------------------------------------------------- #
+#  Human-in-the-loop raw ingest — raw file + instruction → governed OKF concept(s)
+# --------------------------------------------------------------------------- #
+_TYPE_FOLDER = {
+    "Metric": "metrics", "Glossary Term": "glossary", "Business Rule": "rules",
+    "Entity": "entities", "Anti-Pattern": "anti-patterns", "Reference": "references",
+    "Playbook": "playbooks", "Few-Shot Example": "examples", "Source Table": "tables",
+}
+
+
+def _slugify(s: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "_", (s or "concept").lower()).strip("_")
+    return s or "concept"
+
+
+def _author_okf_from_raw(name: str, text: str, instruction: str) -> list[dict]:
+    """Ask the LLM to turn a raw file + human instruction into OKF concept specs.
+    Falls back to a single Reference concept that preserves the raw content."""
+    types = ", ".join(_TYPE_FOLDER)
+    system = (
+        "You convert a raw enterprise file plus a human's plain-language instruction into one or more "
+        "governed OKF (Open Knowledge Format) concepts. Valid concept types: " + types + ". "
+        "Return STRICT JSON of the form {\"concepts\":[{\"type\":..,\"title\":..,\"description\":..,"
+        "\"tags\":[..],\"body\":\"markdown\"}]}. The body is clean markdown that captures the file's meaning: "
+        "for a Few-Shot Example use an '# Examples' section; for a Metric include a '# Definition' with the "
+        "formula; for a Glossary Term a crisp one-paragraph definition. Honor the human's instruction. "
+        "Produce 1-4 concepts."
+    )
+    user = f"INSTRUCTION FROM HUMAN:\n{instruction or '(none given)'}\n\nRAW FILE ({name}):\n{text[:6000]}\n\nJSON:"
+    out = provider.chat_json(system, user, temperature=0.2, max_tokens=2000)
+    specs = (out or {}).get("concepts") if isinstance(out, dict) else None
+    if specs and isinstance(specs, list):
+        cleaned = []
+        for s in specs:
+            if not isinstance(s, dict) or not s.get("title"):
+                continue
+            cleaned.append({
+                "type": s.get("type") if s.get("type") in _TYPE_FOLDER else "Reference",
+                "title": str(s["title"])[:200],
+                "description": (s.get("description") or "")[:500],
+                "tags": [str(t) for t in (s.get("tags") or [])][:8],
+                "body": s.get("body") or "",
+            })
+        if cleaned:
+            return cleaned
+    # deterministic fallback — preserve the raw content verbatim as a Reference
+    return [{
+        "type": "Reference", "title": (instruction[:80] or name),
+        "description": f"Imported from raw upload {name} (human-in-the-loop).",
+        "tags": ["imported", "hitl"],
+        "body": (f"> Human instruction: _{instruction or 'ingest as-is'}_\n\n"
+                 f"Source file: `{name}`\n\n```\n{text[:4000]}\n```\n"),
+    }]
+
+
+def ingest_raw_files(db: Session, bundle_id: int, files: list[dict], instruction: str, actor: str) -> dict:
+    """files = [{'name':.., 'text':..}]. Authors OKF concept(s) for each and
+    re-syncs the lake (create_concept keeps files/index/graph in sync)."""
+    bundle = db.get(models.Bundle, bundle_id)
+    if bundle is None:
+        raise ValueError("bundle not found")
+    existing = {c.path for c in db.scalars(
+        select(models.Concept).where(models.Concept.bundle_id == bundle_id)).all()}
+    created: list[dict] = []
+    for f in files:
+        for spec in _author_okf_from_raw(f.get("name", "file"), f.get("text", ""), instruction):
+            folder = _TYPE_FOLDER.get(spec["type"], "references")
+            base = _slugify(spec["title"])
+            path = f"{folder}/{base}.md"
+            i = 2
+            while path in existing:
+                path = f"{folder}/{base}_{i}.md"
+                i += 1
+            existing.add(path)
+            row = create_concept(db, bundle_id, {
+                "path": path, "type": spec["type"], "title": spec["title"],
+                "description": spec["description"], "tags": spec["tags"],
+                "body": spec["body"], "sensitivity": "internal",
+            }, actor=actor)
+            created.append({"id": row.id, "path": row.path, "type": row.type, "title": row.title,
+                            "source_file": f.get("name")})
+    db.add(models.AuditLog(actor=actor, action="lake.ingest_raw", subject=bundle.slug,
+                           detail={"files": [f.get("name") for f in files], "created": len(created)}))
+    db.commit()
+    return {"created": created, "count": len(created)}
 
 
 def _export_product(db: Session, product: models.ContextProduct, bundle: models.Bundle, version: str) -> str:

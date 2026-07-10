@@ -6,21 +6,21 @@ import {
   Database,
   Download,
   FileText,
+  FolderOpen,
   Loader2,
   Network,
   Plus,
-  RadioTower,
   Rows3,
   Server,
   Sparkles,
   Table2,
   Trash2,
   Upload,
+  UploadCloud,
   X,
   XCircle,
 } from 'lucide-react'
 import { BrandIcon } from '../../components/BrandIcon'
-import { CdcPanel } from '../../components/CdcPanel'
 import { Badge, PanelHeader, PillButton, TabHeader } from '../../components/ui'
 import { CATALOG, type Connector } from '../../lib/connectorCatalog'
 import { API_BASE, apiDelete, apiGet, apiPost, apiUpload } from '../../lib/api'
@@ -39,7 +39,6 @@ export function ConnectorsTab() {
 
   const [drawer, setDrawer] = useState<null | 'postgres' | 'files'>(null)
   const [tablesFor, setTablesFor] = useState<any | null>(null)
-  const [cdcFor, setCdcFor] = useState<any | null>(null)
   const [banner, setBanner] = useState<Banner>(null)
 
   function pick(c: Connector) {
@@ -60,9 +59,9 @@ export function ConnectorsTab() {
         />
         <div className="relative">
           <TabHeader
-            eyebrow="Connectors"
+            eyebrow="Context Connect"
             title={<>Connect your <span className="text-sheen">enterprise data</span></>}
-            sub="Structured systems and document stores read in place — never copied. Configure a source, introspect its raw tables, and hand it to a project to compile into your governed Context Lake."
+            sub="Structured systems and document stores read in place — never copied. Connect PostgreSQL and a document Directory, then compile BOTH into one governed Context Lake."
             right={<Badge tone="info"><Database size={13} />{sources.data?.length ?? 0} configured</Badge>}
           />
         </div>
@@ -83,19 +82,21 @@ export function ConnectorsTab() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {sources.data.map((ds) => (
               <DataSourceCard key={ds.id} ds={ds} canRun={canRun} setBanner={setBanner}
-                onTables={() => setTablesFor(ds)} onCdc={() => setCdcFor(ds)} reload={sources.reload} />
+                onTables={() => setTablesFor(ds)} reload={sources.reload} />
             ))}
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-ink-900/[0.14] bg-paper-50 p-8 text-center">
             <Server size={26} className="mx-auto text-ink-300" />
             <div className="mt-2 text-[14px] font-semibold text-ink-800">No sources yet</div>
-            <p className="mt-1 text-[12.5px] text-ink-500">Pick a connector below — start with PostgreSQL to connect your pgAdmin database.</p>
+            <p className="mt-1 text-[12.5px] text-ink-500">Pick a connector below — connect PostgreSQL and a document Directory.</p>
           </div>
         )}
       </section>
 
-      {tablesFor && <TablesPanel ds={tablesFor} onClose={() => setTablesFor(null)} />}
+      {tablesFor && (tablesFor.kind === 'files'
+        ? <FilesPanel ds={tablesFor} onClose={() => setTablesFor(null)} />
+        : <TablesPanel ds={tablesFor} onClose={() => setTablesFor(null)} />)}
 
       {/* Catalogue */}
       <section className="space-y-7">
@@ -127,13 +128,17 @@ export function ConnectorsTab() {
           />
         )}
         {drawer === 'files' && (
-          <FilesDrawer
+          <DirectoryDrawer
             bundleId={bundle?.id}
             onClose={() => setDrawer(null)}
+            onConnected={(ds) => {
+              setDrawer(null)
+              sources.reload()
+              setBanner({ ok: true, text: `Connected "${ds.name}" — ${ds.test?.files ?? '?'} documents found.` })
+            }}
             setBanner={(b) => { setBanner(b); bundles.reload() }}
           />
         )}
-        {cdcFor && <CdcPanel ds={cdcFor} onClose={() => { setCdcFor(null); sources.reload() }} />}
       </AnimatePresence>
     </div>
   )
@@ -167,8 +172,9 @@ function ConnectorCard({ c, onClick, disabled }: { c: Connector; onClick: () => 
 }
 
 // ── configured source card ──────────────────────────────────────────────────
-function DataSourceCard({ ds, canRun, onTables, onCdc, reload, setBanner }: { ds: any; canRun: boolean; onTables: () => void; onCdc: () => void; reload: () => void; setBanner: (b: Banner) => void }) {
+function DataSourceCard({ ds, canRun, onTables, reload, setBanner }: { ds: any; canRun: boolean; onTables: () => void; reload: () => void; setBanner: (b: Banner) => void }) {
   const [busy, setBusy] = useState('')
+  const isFiles = ds.kind === 'files'
   async function seed() {
     setBusy('seed')
     try {
@@ -190,25 +196,25 @@ function DataSourceCard({ ds, canRun, onTables, onCdc, reload, setBanner }: { ds
     <div className="rounded-2xl border border-ink-900/[0.08] bg-white p-4 shadow-card-soft">
       <div className="flex items-center gap-3">
         <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-ink-900/[0.06] bg-paper-50">
-          <BrandIcon logo={ds.kind === 'postgres' ? 'postgresql' : undefined} color="#2f6dff" size={22} />
+          {isFiles ? <FolderOpen size={22} className="text-amber-500" />
+            : <BrandIcon logo={ds.kind === 'postgres' ? 'postgresql' : undefined} color="#2f6dff" size={22} />}
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px] font-semibold text-ink-900">{ds.name}</div>
-          <div className="truncate font-mono text-[11px] text-ink-400">{ds.kind}://{ds.host}:{ds.port}/{ds.database}</div>
+          <div className="truncate font-mono text-[11px] text-ink-400">
+            {isFiles ? 'document directory · read in place' : `${ds.kind}://${ds.host}:${ds.port}/${ds.database}`}
+          </div>
         </div>
         <Badge tone={ok ? 'ok' : 'danger'}>{ok ? 'connected' : 'error'}</Badge>
       </div>
       {ds.status_detail && <div className="mt-2 rounded-lg bg-danger/[0.06] p-2 text-[11px] text-danger">{ds.status_detail}</div>}
       <div className="mt-3 flex items-center justify-between">
-        <span className="text-[12px] text-ink-500">{ds.table_count ?? 0} tables</span>
+        <span className="text-[12px] text-ink-500">{ds.table_count ?? 0} {isFiles ? 'documents' : 'tables'}</span>
         <div className="flex items-center gap-1.5">
           <button onClick={onTables} className="inline-flex items-center gap-1 rounded-lg border border-ink-900/[0.1] bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-ink-700 hover:border-ink-900/25">
-            <Table2 size={13} /> Tables
+            {isFiles ? <><FileText size={13} /> Files</> : <><Table2 size={13} /> Tables</>}
           </button>
-          <button onClick={onCdc} className="inline-flex items-center gap-1 rounded-lg border border-violet/30 bg-violet/[0.06] px-2.5 py-1.5 text-[11.5px] font-semibold text-violet hover:bg-violet/10">
-            <RadioTower size={13} /> CDC
-          </button>
-          {canRun && (
+          {canRun && !isFiles && (
             <button onClick={seed} disabled={busy === 'seed'} className="inline-flex items-center gap-1 rounded-lg bg-ink-900 px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-ink-800 disabled:opacity-40">
               {busy === 'seed' ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Seed HR (30)
             </button>
@@ -264,6 +270,51 @@ function TablesPanel({ ds, onClose }: { ds: any; onClose: () => void }) {
           <div className="flex items-center justify-between gap-3 border-t border-ink-900/[0.06] bg-paper-50/60 px-4 py-3 text-[12px] text-ink-500">
             <span>{data.data?.tables?.length ?? 0} objects — read in place, nothing copied.</span>
             <span className="inline-flex items-center gap-1.5 text-brand-600">Next: create a Project to compile this into a Context Lake <ArrowRight size={13} /></span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── documents panel (files source) ──────────────────────────────────────────
+function FilesPanel({ ds, onClose }: { ds: any; onClose: () => void }) {
+  const persona = useSession((s) => s.persona)
+  const data = useAsync<any>(() => apiGet(`/datasources/${ds.id}/files`), [ds.id, persona.email])
+  const fmtSize = (n: number) => (n > 1024 ? `${(n / 1024).toFixed(0)} KB` : `${n} B`)
+  return (
+    <div className="rounded-2xl border border-ink-900/[0.08] bg-white shadow-card-soft">
+      <PanelHeader
+        title={<>Documents · <span className="text-ink-500">{ds.name}</span></>}
+        icon={<FileText size={15} />}
+        right={<button onClick={onClose} className="rounded-lg p-1 text-ink-400 hover:bg-paper-100"><X size={16} /></button>}
+        className="border-b border-ink-900/[0.06]"
+      />
+      {data.error ? (
+        <div className="p-5 text-[13px] text-danger">{data.error}</div>
+      ) : data.loading ? (
+        <div className="flex items-center gap-2 p-5 text-[13px] text-ink-400"><Loader2 size={15} className="animate-spin" /> reading directory…</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[420px] text-[12.5px]">
+            <thead className="bg-paper-50 text-ink-500">
+              <tr>{['Document', 'Type', 'Size'].map((h) => (
+                <th key={h} className="px-4 py-2.5 text-left font-mono text-[10px] uppercase tracking-wider">{h}</th>
+              ))}</tr>
+            </thead>
+            <tbody>
+              {(data.data?.files ?? []).map((f: any) => (
+                <tr key={f.name} className="border-t border-ink-900/[0.05] hover:bg-paper-50">
+                  <td className="px-4 py-2 text-ink-800">{f.name}</td>
+                  <td className="px-4 py-2"><Badge tone={f.ext === 'pdf' ? 'danger' : f.ext === 'xlsx' ? 'ok' : 'muted'}>{f.ext}</Badge></td>
+                  <td className="px-4 py-2 tabular-nums text-ink-500">{fmtSize(f.size)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex items-center justify-between gap-3 border-t border-ink-900/[0.06] bg-paper-50/60 px-4 py-3 text-[12px] text-ink-500">
+            <span>{data.data?.files?.length ?? 0} documents — read in place, nothing copied.</span>
+            <span className="inline-flex items-center gap-1.5 text-brand-600">Compile with a Postgres source into one lake <ArrowRight size={13} /></span>
           </div>
         </div>
       )}
@@ -345,7 +396,7 @@ function PostgresDrawer({ onClose, onConnected }: { onClose: () => void; onConne
           </Field>
           {err && <div className="rounded-lg border border-danger/30 bg-danger/[0.06] p-3 text-[12.5px] text-danger">{err}</div>}
           <p className="text-[11.5px] leading-relaxed text-ink-400">
-            After connecting, use <b className="text-ink-600">Seed HR (30)</b> on the source card to generate a realistic 30-table HR schema into an empty database — then introspect its raw tables.
+            After connecting, use <b className="text-ink-600">Seed HR (30)</b> on the source card to generate a realistic 31-table HR schema into an empty database — then introspect its raw tables.
           </p>
         </div>
 
@@ -359,19 +410,34 @@ function PostgresDrawer({ onClose, onConnected }: { onClose: () => void; onConne
   )
 }
 
-// ── files / portability drawer ──────────────────────────────────────────────
-function FilesDrawer({ bundleId, onClose, setBanner }: { bundleId?: number; onClose: () => void; setBanner: (b: Banner) => void }) {
-  const [docPath, setDocPath] = useState('')
+// ── Directory (files) connect drawer ────────────────────────────────────────
+function DirectoryDrawer({ bundleId, onClose, onConnected, setBanner }: { bundleId?: number; onClose: () => void; onConnected: (ds: any) => void; setBanner: (b: Banner) => void }) {
+  const [mode, setMode] = useState<'upload' | 'path'>('upload')
+  const [name, setName] = useState('HR Policies (Directory)')
+  const [directory, setDirectory] = useState('')
+  const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState('')
+  const [err, setErr] = useState<string | null>(null)
   const open = (path: string) => window.open(`${API_BASE}${path}`, '_blank')
 
-  async function ingest() {
-    setBusy('docs')
+  async function connect() {
+    setBusy('connect')
+    setErr(null)
     try {
-      const r: any = await apiPost('/connectors/documents', docPath ? { path: docPath } : {})
-      setBanner({ ok: true, text: `Ingested ${r.documents_added} documents from ${r.path}.` })
+      let ds: any
+      if (mode === 'upload') {
+        if (!files.length) { setErr('Choose at least one file, or a folder.'); setBusy(''); return }
+        const form = new FormData()
+        form.append('name', name)
+        files.forEach((f) => form.append('files', f))
+        ds = await apiUpload('/datasources/files/upload', form)
+      } else {
+        ds = await apiPost('/datasources/files', { name, directory })
+      }
+      if (ds.test?.ok) onConnected(ds)
+      else setErr(ds.test?.error || 'no ingestable files found')
     } catch (e: any) {
-      setBanner({ ok: false, text: String(e?.message ?? e) })
+      setErr(String(e?.message ?? e))
     } finally {
       setBusy('')
     }
@@ -384,32 +450,79 @@ function FilesDrawer({ bundleId, onClose, setBanner }: { bundleId?: number; onCl
     try {
       const r: any = await apiUpload('/bundles/import', form)
       setBanner({ ok: true, text: `Imported ${r.concepts} concepts as "${r.bundle_slug}".` })
-    } catch (err: any) {
-      setBanner({ ok: false, text: String(err?.message ?? err) })
+    } catch (err2: any) {
+      setBanner({ ok: false, text: String(err2?.message ?? err2) })
     } finally {
       setBusy('')
     }
   }
 
-  const fld = 'w-full rounded-lg border border-ink-900/[0.12] bg-paper-50 px-3 py-2 text-[13px] focus:outline-none'
+  const fld = 'w-full rounded-lg border border-ink-900/[0.12] bg-paper-50 px-3 py-2 text-[13px] focus:border-brand-500/50 focus:bg-white focus:outline-none'
   return (
     <>
       <motion.div className="fixed inset-0 z-40 bg-carbon-950/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-      <motion.aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col bg-white shadow-2xl"
+      <motion.aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[460px] flex-col bg-white shadow-2xl"
         initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'tween', duration: 0.25 }}>
         <div className="flex items-center justify-between border-b border-ink-900/[0.07] px-6 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-ink-900/[0.06] bg-paper-50"><FileText size={22} className="text-brand-600" /></span>
-            <div className="text-[15px] font-semibold text-ink-900">Local files &amp; portability</div>
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-ink-900/[0.06] bg-paper-50"><FolderOpen size={22} className="text-amber-500" /></span>
+            <div>
+              <div className="text-[15px] font-semibold text-ink-900">Connect a document Directory</div>
+              <div className="text-[11.5px] text-ink-400">PDF · Excel · CSV · notes — upload, or read a server folder in place</div>
+            </div>
           </div>
           <button onClick={onClose} className="rounded-lg p-1.5 text-ink-400 hover:bg-paper-100"><X size={18} /></button>
         </div>
-        <div className="flex-1 space-y-6 overflow-y-auto p-6">
-          <div className="space-y-2">
-            <div className="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-400">Ingest documents (PDF · Excel · CSV · notes)</div>
-            <input className={fld} placeholder="directory path (blank = bundled samples)" value={docPath} onChange={(e) => setDocPath(e.target.value)} />
-            <PillButton icon={busy === 'docs' ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />} onClick={ingest} active>Ingest documents</PillButton>
+        <div className="flex-1 space-y-4 overflow-y-auto p-6">
+          <Field label="Connection name"><input className={fld} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+
+          <div className="inline-flex w-full items-center gap-0.5 rounded-lg border border-ink-900/[0.08] bg-paper-100/80 p-0.5">
+            {([['upload', 'Upload files'], ['path', 'Server folder']] as const).map(([m, label]) => (
+              <button key={m} onClick={() => setMode(m)} className={clsx('flex-1 rounded-md px-3 py-1.5 text-[12px] font-semibold', mode === m ? 'bg-ink-900 text-white' : 'text-ink-500 hover:text-ink-900')}>{label}</button>
+            ))}
           </div>
+
+          {mode === 'upload' ? (
+            <div className="space-y-2.5">
+              <div className="rounded-xl border border-dashed border-ink-900/[0.16] bg-paper-50 p-5 text-center">
+                <UploadCloud size={26} className="mx-auto text-ink-300" />
+                <div className="mt-2 text-[12.5px] text-ink-500">Choose your policy documents, or a whole folder</div>
+                <div className="mt-3 flex justify-center gap-2">
+                  <label className="cursor-pointer rounded-lg bg-ink-900 px-3.5 py-2 text-[12px] font-semibold text-white hover:bg-ink-800">
+                    Choose files
+                    <input type="file" multiple accept=".pdf,.xlsx,.csv,.txt,.md" className="hidden" onChange={(e) => setFiles(Array.from(e.target.files || []))} />
+                  </label>
+                  <label className="cursor-pointer rounded-lg border border-ink-900/[0.12] bg-white px-3.5 py-2 text-[12px] font-semibold text-ink-700 hover:border-ink-900/25">
+                    Choose folder
+                    <input type="file" className="hidden" {...({ webkitdirectory: '', directory: '' } as any)} onChange={(e) => setFiles(Array.from(e.target.files || []))} />
+                  </label>
+                </div>
+              </div>
+              {files.length > 0 && (
+                <div className="rounded-lg border border-ink-900/[0.08] bg-white p-2.5 text-[12px] text-ink-600">
+                  <b className="text-ink-800">{files.length}</b> file{files.length === 1 ? '' : 's'} selected — {files.slice(0, 3).map((f) => f.name).join(', ')}{files.length > 3 ? ', …' : ''}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <Field label="Directory path (on the server / mounted share)">
+                <input className={fld} value={directory} onChange={(e) => setDirectory(e.target.value)} placeholder="C:\\path\\to\\policy\\documents" />
+              </Field>
+              <p className="text-[11.5px] leading-relaxed text-ink-400">Enterprise mode: point at a mounted file share — documents are read in place, nothing copied.</p>
+            </>
+          )}
+
+          <p className="text-[11.5px] leading-relaxed text-ink-400">
+            After connecting, compile this together with your PostgreSQL source in
+            <b className="text-ink-600"> Context Foundry → Build Context Lake</b> to form one
+            <b className="text-ink-600"> HR Production Lake</b>.
+          </p>
+          {err && <div className="rounded-lg border border-danger/30 bg-danger/[0.06] p-3 text-[12.5px] text-danger">{err}</div>}
+          <button onClick={connect} disabled={busy === 'connect' || (mode === 'path' ? !directory : !files.length)} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand-500 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-brand-600 disabled:opacity-40">
+            {busy === 'connect' ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} {mode === 'upload' ? 'Upload & connect' : 'Connect directory'}
+          </button>
+
           <form onSubmit={importZip} className="space-y-2 border-t border-ink-900/[0.06] pt-5">
             <div className="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-400">Import an OKF bundle (.zip)</div>
             <input type="file" name="file" accept=".zip" className="block w-full text-[12px] file:mr-3 file:rounded-lg file:border-0 file:bg-ink-900 file:px-3 file:py-1.5 file:text-white" />

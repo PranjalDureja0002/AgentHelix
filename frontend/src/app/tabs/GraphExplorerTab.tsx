@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileCode2, FileText, Network, ScrollText } from 'lucide-react'
+import { ArrowLeft, FileCode2, FileText, Network, ScrollText, Search, X } from 'lucide-react'
 import { Badge, Chip, Empty, TabHeader } from '../../components/ui'
 import { MarkdownView } from '../../components/MarkdownView'
 import { OKFGraph, TYPE_COLOR, type GNode } from '../../components/OKFGraph'
@@ -25,32 +25,68 @@ export function GraphExplorerTab() {
   const conceptList = useAsync<any[]>(() => (bundleId ? apiGet(`/bundles/${bundleId}/concepts?include_stubs=true`) : Promise.resolve([])), [bundleId, persona.email])
   const idByPath = useMemo(() => new Map((conceptList.data ?? []).map((c) => [c.path, c.id])), [conceptList.data])
 
-  const [hidden, setHidden] = useState<Set<string>>(new Set())
+  const [focusTypes, setFocusTypes] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
+  const [history, setHistory] = useState<string[]>([])
   const [mode, setMode] = useState<'concept' | 'index' | 'log'>('concept')
+  const [q, setQ] = useState('')
 
   const allNodes: GNode[] = graph.data?.nodes ?? []
   const allEdges = graph.data?.edges ?? []
   const types = useMemo(() => Array.from(new Set(allNodes.map((n) => n.type))).sort(), [allNodes])
-  const nodes = allNodes.filter((n) => !hidden.has(n.type))
-  const visible = new Set(nodes.map((n) => n.path))
-  const edges = allEdges.filter((e: any) => visible.has(e.source) && visible.has(e.target))
+  const nodePaths = useMemo(() => new Set(allNodes.map((n) => n.path)), [allNodes])
+  const nodes = allNodes
+  const edges = allEdges.filter((e: any) => nodePaths.has(e.source) && nodePaths.has(e.target))
 
   function toggle(t: string) {
-    setHidden((h) => { const n = new Set(h); n.has(t) ? n.delete(t) : n.add(t); return n })
+    // switching to a type filter drops any node drill-down (mutually exclusive focus modes)
+    setSelected(null); setHistory([])
+    setFocusTypes((h) => { const n = new Set(h); n.has(t) ? n.delete(t) : n.add(t); return n })
   }
-  function openConcept(path: string) { setSelected(path); setMode('concept') }
+  function clearFocus() { setFocusTypes(new Set()); setSelected(null); setHistory([]) }
+  function openConcept(path: string) {
+    if (selected && selected !== path) setHistory((h) => [...h, selected])
+    setSelected(path)
+    setMode('concept')
+    setFocusTypes(new Set())  // drilling into a node takes over from the type filter (keeps the legend honest)
+  }
+  function goBack() {
+    if (history.length) {
+      const prev = history[history.length - 1]
+      setHistory(history.slice(0, -1))
+      setSelected(prev)
+      setMode('concept')
+    } else {
+      // no history — exit the focused view back to the full graph
+      setSelected(null)
+      setFocusTypes(new Set())
+    }
+  }
+
+  const nodeLabel = (n: GNode) => (n.type === 'Source Table' || n.type === 'Source View')
+    ? (n.path.split('/').pop() || n.title || '').replace(/\.md$/, '')
+    : (n.title || n.path)
+  const matches = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    if (!s) return [] as GNode[]
+    return allNodes
+      .filter((n) => `${n.title} ${n.path}`.toLowerCase().includes(s))
+      .sort((a, b) => (degOf(b) - degOf(a)))
+      .slice(0, 8)
+    function degOf(n: GNode) { return allEdges.filter((e: any) => e.source === n.path || e.target === n.path).length }
+  }, [q, allNodes, allEdges])
+  function pick(path: string) { openConcept(path); setQ('') }
 
   return (
     <div className="space-y-5">
       <TabHeader
-        eyebrow="Graph Explorer"
+        eyebrow="Context Graph"
         title="The knowledge graph"
-        sub="Concepts are nodes; OKF links are edges. Scroll to zoom, drag to pan, drag nodes, double-click to focus a neighborhood."
+        sub="Concepts are nodes; OKF links are edges. Click a legend type to isolate it (others dim); double-click a node to focus its neighborhood. Scroll to zoom, drag to pan."
         right={
           <div className="flex items-center gap-2">
             <Chip variant="light" icon={<Network size={13} />}>{graph.data?.stats?.concepts ?? 0} · {graph.data?.stats?.edges ?? 0} edges</Chip>
-            <select value={bundleId ?? ''} onChange={(e) => { setBundleId(Number(e.target.value)); setSelected(null) }}
+            <select value={bundleId ?? ''} onChange={(e) => { setBundleId(Number(e.target.value)); setSelected(null); setHistory([]) }}
               className="rounded-lg border border-ink-900/[0.12] bg-white px-3 py-1.5 text-[12.5px] font-semibold text-ink-800 focus:outline-none">
               {(bundles.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.name} ({b.concepts})</option>)}
             </select>
@@ -58,27 +94,63 @@ export function GraphExplorerTab() {
         }
       />
 
-      <div className="flex flex-wrap gap-2">
+      <div className="relative max-w-md">
+        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
+        <input value={q} onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && matches[0]) pick(matches[0].path); if (e.key === 'Escape') setQ('') }}
+          placeholder="Search nodes… e.g. employee, salary, notice period"
+          className="w-full rounded-xl border border-ink-900/[0.12] bg-white py-2 pl-9 pr-8 text-[13px] focus:border-brand-500/50 focus:outline-none" />
+        {q && <button onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-400 hover:text-ink-700"><X size={14} /></button>}
+        {matches.length > 0 && (
+          <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-xl border border-ink-900/[0.1] bg-white shadow-card-hover">
+            {matches.map((n) => (
+              <button key={n.path} onClick={() => pick(n.path)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-paper-50">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: TYPE_COLOR[n.type] ?? '#697079' }} />
+                <span className="flex-1 truncate text-[13px] text-ink-800">{nodeLabel(n)}</span>
+                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-ink-400">{n.type}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={clearFocus}
+          className={clsx('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-all',
+            focusTypes.size === 0 && !selected ? 'border-transparent bg-ink-900 text-white' : 'border-ink-900/[0.12] bg-white text-ink-600 hover:border-ink-900/25')}>
+          All <span className={focusTypes.size === 0 && !selected ? 'text-white/70' : 'text-ink-300'}>{allNodes.length}</span>
+        </button>
         {types.map((t) => {
-          const on = !hidden.has(t)
+          const active = focusTypes.has(t)
+          const anyFocus = focusTypes.size > 0
+          const color = TYPE_COLOR[t] ?? '#697079'
           return (
-            <button key={t} onClick={() => toggle(t)} className={clsx('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium transition-all',
-              on ? 'border-ink-900/[0.12] bg-white text-ink-700' : 'border-ink-900/[0.06] bg-paper-50 text-ink-300')}>
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: TYPE_COLOR[t] ?? '#697079', opacity: on ? 1 : 0.4 }} />
-              {t} <span className="text-ink-300">{allNodes.filter((n) => n.type === t).length}</span>
+            <button key={t} onClick={() => toggle(t)}
+              className={clsx('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium transition-all',
+                active ? 'border-transparent text-white' : anyFocus ? 'border-ink-900/[0.06] bg-paper-50 text-ink-300' : 'border-ink-900/[0.12] bg-white text-ink-700')}
+              style={active ? { background: color } : undefined}>
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: active ? '#fff' : color, opacity: anyFocus && !active ? 0.4 : 1 }} />
+              {t} <span className={active ? 'text-white/70' : 'text-ink-300'}>{allNodes.filter((n) => n.type === t).length}</span>
             </button>
           )
         })}
+        {focusTypes.size > 0 && <span className="text-[11px] text-ink-400">focusing {focusTypes.size} type{focusTypes.size === 1 ? '' : 's'} — others dimmed</span>}
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px]">
         <div className="relative h-[640px] overflow-hidden rounded-2xl border border-ink-900/[0.08] shadow-card-soft">
           {graph.loading && <div className="flex h-full items-center justify-center text-ink-400">laying out graph…</div>}
-          {graph.data && <OKFGraph key={bundleId} nodes={nodes} edges={edges} selected={selected} onSelect={openConcept} onOpen={openConcept} />}
+          {graph.data && <OKFGraph key={bundleId} nodes={nodes} edges={edges} selected={selected} onSelect={openConcept} onOpen={openConcept} focusTypes={focusTypes} onClearFocus={clearFocus} />}
         </div>
 
         <aside className="flex max-h-[640px] flex-col overflow-hidden rounded-2xl border border-ink-900/[0.08] bg-white shadow-card-soft">
           <div className="flex items-center gap-1 border-b border-ink-900/[0.06] p-2">
+            {(history.length > 0 || selected) && (
+              <button onClick={goBack} title={history.length > 0 ? 'Back to the previous concept' : 'Exit the focused view'}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] font-semibold text-brand-600 hover:bg-brand-500/10">
+                <ArrowLeft size={13} /> {history.length > 0 ? 'Back' : 'Show all'}
+              </button>
+            )}
             <ModeBtn active={mode === 'concept'} onClick={() => setMode('concept')} icon={<FileCode2 size={13} />}>Concept</ModeBtn>
             <ModeBtn active={mode === 'index'} onClick={() => setMode('index')} icon={<FileText size={13} />}>index.md</ModeBtn>
             <ModeBtn active={mode === 'log'} onClick={() => setMode('log')} icon={<ScrollText size={13} />}>log.md</ModeBtn>

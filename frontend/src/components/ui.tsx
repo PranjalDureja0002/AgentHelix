@@ -23,15 +23,11 @@ export function Chip({
   )
 }
 
-// ── Small uppercase mono section label ──────────────────────────────────────
+// ── Brand eyebrow label (gradient dot + clean sans, natural case) ────────────
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div
-      className={clsx(
-        'font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-ink-400',
-        className,
-      )}
-    >
+    <div className={clsx('inline-flex items-center gap-1.5 text-[11.5px] font-semibold tracking-tight text-ink-500', className)}>
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'linear-gradient(115deg,#2f6dff,#7c5cdb,#e26fb0)' }} />
       {children}
     </div>
   )
@@ -54,8 +50,9 @@ export function TabHeader({
   return (
     <div className={clsx('flex flex-wrap items-end justify-between gap-x-6 gap-y-4', className)}>
       <div className="max-w-2xl">
-        <div className="inline-flex items-center rounded-md border border-ink-900/[0.08] bg-paper-50 px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-ink-500">
-          {eyebrow}
+        <div className="inline-flex items-center gap-2 rounded-full border border-ink-900/[0.07] bg-white px-3 py-1 shadow-[0_1px_2px_rgba(20,23,28,0.05)]">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'linear-gradient(115deg,#2f6dff,#7c5cdb,#e26fb0)' }} />
+          <span className="text-[11.5px] font-semibold tracking-tight text-ink-700">{eyebrow}</span>
         </div>
         <h1 className="mt-4 font-serif text-[31px] font-normal leading-[1.07] tracking-[-0.012em] text-ink-900 sm:text-[42px]">
           {title}

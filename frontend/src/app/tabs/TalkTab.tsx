@@ -94,7 +94,7 @@ export function TalkTab() {
   return (
     <div className="space-y-7">
       <TabHeader
-        eyebrow="Talk-to-Data"
+        eyebrow="Context Copilot"
         title="Ask the business a question"
         sub="Every answer is compiled from a governed Context Product, checked by the Anti-Pattern Shield, and recorded in the Decision Ledger — scoped to who you are."
         right={

@@ -35,6 +35,13 @@ def gemini_available() -> bool:
     return available()
 
 
+def _is_reasoning_model(model: str) -> bool:
+    """GPT-5 / o-series reasoning models take max_completion_tokens (not max_tokens),
+    only the default temperature, and accept a reasoning_effort control."""
+    m = (model or "").lower()
+    return m.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
 def _openai_chat(system: str, user: str, json_mode: bool, temperature: float, max_tokens: int) -> str | None:
     s = get_settings()
     try:
@@ -44,11 +51,16 @@ def _openai_chat(system: str, user: str, json_mode: bool, temperature: float, ma
         kwargs: dict = {
             "model": s.openai_model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": temperature,
-            "max_tokens": max_tokens,
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if _is_reasoning_model(s.openai_model):
+            # reasoning tokens share this budget; keep effort minimal for latency/cost
+            kwargs["max_completion_tokens"] = max(max_tokens, 1200)
+            kwargs["reasoning_effort"] = "minimal"
+        else:
+            kwargs["temperature"] = temperature
+            kwargs["max_tokens"] = max_tokens
         resp = client.chat.completions.create(**kwargs)
         return (resp.choices[0].message.content or "").strip()
     except Exception:
@@ -108,8 +120,10 @@ def generate_sql(question: str, briefing_text: str) -> str | None:
     if not available():
         return None
     system = ("You are a governed SQL generator for a read-only analytics DB. Use ONLY the tables, "
-              "columns, and approved metric definitions in the CONTEXT. Never invent columns. Respect "
-              "the anti-patterns. Output ONE single read-only SELECT and nothing else.")
+              "columns, and approved metric definitions in the CONTEXT. Never invent columns. When "
+              "filtering a categorical/string column, you MUST use one of the exact values listed for "
+              "it in the CONTEXT, verbatim and case-sensitive (e.g. status = 'active', not 'Active'). "
+              "Respect the anti-patterns. Output ONE single read-only SELECT and nothing else.")
     out = chat(system, f"=== CONTEXT ===\n{briefing_text}\n\n=== QUESTION ===\n{question}\n\n=== SQL ===",
                temperature=0.0, max_tokens=400)
     return _extract_sql(out)

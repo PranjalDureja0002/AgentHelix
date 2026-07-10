@@ -1,16 +1,20 @@
 import { NavLink } from 'react-router-dom'
-import { Boxes, Cable, FolderKanban, LayoutDashboard, MessagesSquare, ScrollText, Share2 } from 'lucide-react'
+import { Cable, FolderKanban, LayoutDashboard, Map, MessagesSquare, Plug, RadioTower, Rocket, ScrollText, Share2, ShieldCheck } from 'lucide-react'
 import { Logo } from '../components/Logo'
 import { clsx } from '../lib/format'
 
 export const TABS = [
   { to: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { to: 'connectors', label: 'Connectors', icon: Cable },
-  { to: 'projects', label: 'Projects', icon: FolderKanban },
-  { to: 'graph', label: 'Graph Explorer', icon: Share2 },
-  { to: 'studio', label: 'Studio', icon: Boxes },
+  { to: 'connectors', label: 'Context Connect', icon: Cable },
+  { to: 'projects', label: 'Context Foundry', icon: FolderKanban },
+  { to: 'graph', label: 'Context Graph', icon: Share2 },
+  { to: 'atlas', label: 'Context Atlas', icon: Map },
+  { to: 'context-ops', label: 'Context Pulse', icon: RadioTower },
+  { to: 'studio', label: 'Context Ops', icon: Rocket },
+  { to: 'trust', label: 'Context Trust', icon: ShieldCheck },
   { to: 'ledger', label: 'Decision Ledger', icon: ScrollText },
-  { to: 'talk', label: 'Talk-to-Data', icon: MessagesSquare },
+  { to: 'talk', label: 'Context Copilot', icon: MessagesSquare },
+  { to: 'mcp', label: 'Context MCP Hub', icon: Plug },
 ]
 
 export function Sidebar() {

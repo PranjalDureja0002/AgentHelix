@@ -46,7 +46,7 @@ export function ProjectsTab() {
   return (
     <div className="space-y-8">
       <TabHeader
-        eyebrow="Projects"
+        eyebrow="Context Foundry"
         title="Compile data into a Context Lake"
         sub="A project pairs a data source with a governed OKF knowledge base. Pick a connected source and watch raw tables transform into business ontology, live."
         right={canRun && (
@@ -128,14 +128,18 @@ const STAGES = [
   { key: 'concept', label: 'Model' },
   { key: 'entities', label: 'Entities' },
   { key: 'enrich', label: 'AI author' },
+  { key: 'documents', label: 'Documents' },
   { key: 'link', label: 'Link graph' },
   { key: 'index', label: 'Index' },
   { key: 'done', label: 'Ready' },
 ]
 
 function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClose: () => void }) {
-  const [dsId, setDsId] = useState<number | ''>(sources[0]?.id ?? '')
-  const [name, setName] = useState('HR Context Lake')
+  const sqlSources = sources.filter((d) => d.kind !== 'files')
+  const fileSources = sources.filter((d) => d.kind === 'files')
+  const [dsId, setDsId] = useState<number | ''>(sqlSources[0]?.id ?? '')
+  const [docIds, setDocIds] = useState<number[]>(fileSources.map((d) => d.id))
+  const [name, setName] = useState(ws.name)
   const [running, setRunning] = useState(false)
   const [events, setEvents] = useState<any[]>([])
   const [stage, setStage] = useState<string>('')
@@ -146,11 +150,15 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
 
   useEffect(() => { logRef.current?.scrollTo({ top: 1e9 }) }, [events])
 
+  const toggleDoc = (id: number) =>
+    setDocIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+
   async function start() {
     if (!dsId) return
     setRunning(true); setEvents([]); setDone(null); setError(null); setStage('connect'); setProgress({ i: 0, total: 0 })
     try {
-      await streamSSE(`/workspaces/${ws.id}/compile-stream`, { datasource_id: dsId, name, slug: slugify(name) }, (e) => {
+      await streamSSE(`/workspaces/${ws.id}/compile-stream`,
+        { datasource_id: dsId, name, slug: slugify(name), doc_datasource_ids: docIds }, (e) => {
         setStage(e.stage)
         if (e.stage === 'concept') setProgress({ i: e.i, total: e.total })
         if (e.stage === 'error') setError(e.message)
@@ -185,18 +193,33 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
 
           {!running && !done && !error && (
             <div className="space-y-4 p-6">
-              {sources.length === 0 ? (
+              {sqlSources.length === 0 ? (
                 <div className="rounded-xl border border-warn/30 bg-warn/[0.06] p-4 text-[13px] text-warn">
-                  No connected source. Go to <b>Connectors</b> and connect PostgreSQL first.
+                  No connected database source. Go to <b>Connectors</b> and connect PostgreSQL first.
                 </div>
               ) : (
                 <>
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">Data source</span>
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">Structured source (database)</span>
                     <select value={dsId} onChange={(e) => setDsId(Number(e.target.value))} className="rounded-lg border border-ink-900/[0.12] bg-paper-50 px-3 py-2.5 text-[13.5px] focus:outline-none">
-                      {sources.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.table_count ?? '?'} tables</option>)}
+                      {sqlSources.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.table_count ?? '?'} tables</option>)}
                     </select>
                   </label>
+                  {fileSources.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">Document sources (directories) — folded into the same lake</span>
+                      <div className="space-y-1.5">
+                        {fileSources.map((d) => (
+                          <label key={d.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-ink-900/[0.1] bg-paper-50 px-3 py-2 text-[13px] hover:border-brand-500/40">
+                            <input type="checkbox" checked={docIds.includes(d.id)} onChange={() => toggleDoc(d.id)} className="h-4 w-4 accent-brand-500" />
+                            <FolderKanban size={14} className="text-amber-500" />
+                            <span className="flex-1 truncate font-medium text-ink-800">{d.name}</span>
+                            <span className="text-[11.5px] text-ink-400">{d.table_count ?? '?'} docs</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <label className="flex flex-col gap-1.5">
                     <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">Context Lake name</span>
                     <input value={name} onChange={(e) => setName(e.target.value)} className="rounded-lg border border-ink-900/[0.12] bg-paper-50 px-3 py-2.5 text-[13.5px] focus:outline-none" />
@@ -260,10 +283,10 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
               {done && (
                 <div className="rounded-2xl border border-ok/30 bg-ok/[0.06] p-4">
                   <div className="flex items-center gap-2 text-[14px] font-semibold text-ok"><CheckCircle2 size={18} /> Context Lake ready</div>
-                  <div className="mt-1 text-[12.5px] text-ink-600">{done.concepts} concepts · {done.entities} entities · {done.links} links — governed OKF bundle written with index.md + log.md.</div>
+                  <div className="mt-1 text-[12.5px] text-ink-600">{done.concepts} concepts · {done.entities} entities · {done.documents ?? 0} documents · {done.links} links — governed OKF bundle written with index.md + log.md.</div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link to="/app/graph" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3.5 py-2 text-[12.5px] font-semibold text-white hover:bg-brand-600"><Network size={14} /> Open Graph Explorer</Link>
-                    <Link to="/app/studio" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-lg border border-ink-900/[0.12] px-3.5 py-2 text-[12.5px] font-semibold text-ink-700 hover:border-ink-900/25"><Boxes size={14} /> Review in Studio</Link>
+                    <Link to="/app/atlas" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-lg border border-ink-900/[0.12] px-3.5 py-2 text-[12.5px] font-semibold text-ink-700 hover:border-ink-900/25"><Boxes size={14} /> Review in Atlas</Link>
                   </div>
                 </div>
               )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type WheelEvent } from 'react'
-import { Maximize2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { Minus, Plus, RotateCcw, X } from 'lucide-react'
 
 export type GNode = {
   path: string
@@ -70,13 +70,15 @@ function finalLayout(nodes: GNode[], edges: GEdge[]): Map<string, Pt> {
 }
 
 export function OKFGraph({
-  nodes, edges, selected, onSelect, onOpen,
+  nodes, edges, selected, onSelect, onOpen, focusTypes, onClearFocus,
 }: {
   nodes: GNode[]
   edges: GEdge[]
   selected: string | null
   onSelect: (path: string) => void
   onOpen?: (path: string) => void
+  focusTypes?: Set<string>
+  onClearFocus?: () => void
 }) {
   const target = useMemo(() => finalLayout(nodes, edges), [nodes, edges])
   const [pos, setPos] = useState<Map<string, Pt>>(new Map())
@@ -126,6 +128,34 @@ export function OKFGraph({
     return s
   }, [focusPath, selected, edges])
 
+  const typeByPath = useMemo(() => new Map(nodes.map((n) => [n.path, n.type])), [nodes])
+  const hasTypeFocus = !!focusTypes && focusTypes.size > 0
+
+  // a type filter and a double-click node focus are mutually exclusive
+  useEffect(() => { if (hasTypeFocus) setFocusPath(null) }, [focusTypes, hasTypeFocus])
+
+  // Ego layout: when a node is focused, recenter it and ring its neighbors —
+  // even a hub like Employee reads cleanly instead of a fan of long lines.
+  const anchorNode = focusPath ?? selected
+  const egoPos = useMemo(() => {
+    if (!anchorNode || !pos.size || !pos.has(anchorNode)) return null
+    const nbrs = [...neighbors].filter((p) => p !== anchorNode && pos.has(p))
+    if (!nbrs.length) return null
+    const m = new Map<string, Pt>()
+    m.set(anchorNode, { x: W / 2, y: H / 2 })
+    const R = Math.min(W, H) * 0.37
+    const twoRing = nbrs.length > 16
+    nbrs.forEach((p, i) => {
+      const ang = (i / nbrs.length) * Math.PI * 2 - Math.PI / 2
+      const ring = twoRing && i % 2 === 1 ? R * 0.58 : R
+      m.set(p, { x: W / 2 + Math.cos(ang) * ring, y: H / 2 + Math.sin(ang) * ring })
+    })
+    return m
+  }, [anchorNode, neighbors, pos])
+
+  // center the ego view when a node is focused
+  useEffect(() => { if (anchorNode) setView({ x: 0, y: 0, k: 1 }) }, [anchorNode])
+
   function svgPoint(e: { clientX: number; clientY: number }): Pt {
     const svg = svgRef.current!
     const ctm = svg.getScreenCTM()!
@@ -158,7 +188,7 @@ export function OKFGraph({
   }
   function up() { drag.current = null }
   function zoom(f: number) { setView((v) => ({ ...v, k: Math.max(0.35, Math.min(3.5, v.k * f)) })) }
-  function reset() { setView({ x: 0, y: 0, k: 1 }); setFocusPath(null) }
+  function reset() { setView({ x: 0, y: 0, k: 1 }); setFocusPath(null); onClearFocus?.() }
 
   const types = useMemo(() => Array.from(new Set(nodes.map((n) => n.type))), [nodes])
 
@@ -199,31 +229,39 @@ export function OKFGraph({
 
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {edges.map((e, i) => {
-            const a = pos.get(e.source), b = pos.get(e.target)
-            if (!a || !b) return null
+            const a = egoPos ? egoPos.get(e.source) : pos.get(e.source)
+            const b = egoPos ? egoPos.get(e.target) : pos.get(e.target)
+            if (!a || !b) return null  // in ego view, only neighborhood edges have positions
             const anchor = focusPath ?? selected ?? hover
             const on = anchor && (e.source === anchor || e.target === anchor)
-            const dim = anchor && !on
+            const typeOn = !hasTypeFocus || focusTypes!.has(typeByPath.get(e.source) || '') || focusTypes!.has(typeByPath.get(e.target) || '')
+            // a selected/hovered node's edges win over the type filter
+            const dim = anchor ? !on : !typeOn
             const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - dist(a, b) * 0.12
             return (
               <path key={i} d={`M${a.x},${a.y} Q${mx},${my} ${b.x},${b.y}`} fill="none"
-                stroke={on ? '#2f6dff' : '#5b6472'} strokeOpacity={dim ? 0.05 : on ? 0.55 : 0.13}
+                stroke={on ? '#2f6dff' : '#5b6472'} strokeOpacity={dim ? 0.04 : on ? 0.55 : 0.13}
                 strokeWidth={on ? 1.8 / view.k : 1 / view.k} strokeDasharray={e.stub ? '4 4' : undefined} />
             )
           })}
           {nodes.map((nd) => {
-            const p = pos.get(nd.path)
-            if (!p) return null
+            const p = egoPos ? egoPos.get(nd.path) : pos.get(nd.path)
+            if (!p) return null  // in ego view, only the neighborhood is drawn
             const anchor = focusPath ?? selected
             const isSel = selected === nd.path
             const isHover = hover === nd.path
-            const dim = anchor && !neighbors.has(nd.path)
+            const typeDim = hasTypeFocus && !focusTypes!.has(nd.type)
+            // selecting/focusing a node reveals its FULL neighborhood, overriding the type filter
+            const dim = anchor ? !neighbors.has(nd.path) : typeDim
             const r = (nd.is_stub ? 6 : 8 + Math.min(8, (degree[nd.path] || 0) * 0.7))
+            // disambiguate: physical tables show their technical name, business entities the pretty name
+            const isTable = nd.type === 'Source Table' || nd.type === 'Source View'
+            const label = isTable ? (nd.path.split('/').pop() || nd.title || '').replace(/\.md$/, '') : (nd.title || '')
             return (
-              <g key={nd.path} transform={`translate(${p.x},${p.y})`} opacity={dim ? 0.22 : 1}
+              <g key={nd.path} transform={`translate(${p.x},${p.y})`} opacity={dim ? (anchor ? 0.18 : 0.1) : 1}
                 style={{ cursor: 'pointer' }}
                 onMouseEnter={() => setHover(nd.path)} onMouseLeave={() => setHover((h) => (h === nd.path ? null : h))}
-                onMouseDown={(e) => { e.stopPropagation(); down(e, nd.path) }}
+                onMouseDown={(e) => { e.stopPropagation(); if (!egoPos) down(e, nd.path) }}
                 onClick={(e) => { e.stopPropagation(); if (!drag.current?.moved) onSelect(nd.path) }}
                 onDoubleClick={(e) => { e.stopPropagation(); setFocusPath((f) => (f === nd.path ? null : nd.path)); onOpen?.(nd.path) }}
               >
@@ -231,10 +269,10 @@ export function OKFGraph({
                 <circle r={isSel ? r + 2 : r} fill={nd.is_stub ? '#ffffff' : `url(#okf-${cssId(nd.type)})`}
                   stroke={isSel ? '#14171c' : '#ffffff'} strokeWidth={(isSel ? 2.4 : 1.6) / 1}
                   strokeDasharray={nd.is_stub ? '2 2' : undefined} />
-                {(isSel || isHover || (degree[nd.path] || 0) >= 5 || view.k > 1.5) && (
+                {(isSel || isHover || (!dim && (hasTypeFocus || anchor)) || (degree[nd.path] || 0) >= 5 || view.k > 1.5) && (
                   <text y={r + 13} textAnchor="middle" fontSize={isSel ? 12 : 10.5} fontWeight={isSel ? 700 : 500}
                     fill="#2a2f37" style={{ pointerEvents: 'none', paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3 }}>
-                    {nd.title.length > 24 ? nd.title.slice(0, 23) + '…' : nd.title}
+                    {label.length > 26 ? label.slice(0, 25) + '…' : label}
                   </text>
                 )}
               </g>
@@ -249,9 +287,10 @@ export function OKFGraph({
         <Ctrl onClick={() => zoom(0.83)}><Minus size={15} /></Ctrl>
         <Ctrl onClick={reset}><RotateCcw size={14} /></Ctrl>
       </div>
-      {focusPath && (
-        <button onClick={() => setFocusPath(null)} className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-lg border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-[11.5px] font-semibold text-brand-700">
-          <Maximize2 size={12} /> focused — click to exit
+      {anchorNode && (
+        <button onClick={() => { setFocusPath(null); onClearFocus?.() }}
+          className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-lg border border-brand-500/30 bg-white/90 px-3 py-1.5 text-[11.5px] font-semibold text-brand-700 shadow-card-soft backdrop-blur hover:bg-brand-500/10">
+          <X size={13} /> Exit focused view
         </button>
       )}
     </div>

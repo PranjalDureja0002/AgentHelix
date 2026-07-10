@@ -33,6 +33,16 @@ def get_engine(ds: models.DataSource) -> Engine:
 
 
 def test_connection(ds: models.DataSource) -> dict:
+    if ds.kind == "files":
+        from pathlib import Path
+
+        from .connectors.documents import list_directory
+
+        root = Path(ds.file_path or "")
+        if not root.exists() or not root.is_dir():
+            return {"ok": False, "error": f"directory not found: {ds.file_path}"}
+        files = list_directory(root)
+        return {"ok": True, "files": len(files), "kinds": sorted({f["ext"] for f in files})}
     try:
         insp = inspect(get_engine(ds))
         return {"ok": True, "tables": len(insp.get_table_names()), "views": len(insp.get_view_names())}

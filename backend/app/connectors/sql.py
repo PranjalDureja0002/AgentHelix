@@ -61,7 +61,74 @@ def _sensitivity_for(name: str) -> str:
     return "internal"
 
 
-def _table_body(name: str, kind: str, cols, pk: set[str], fks, path_for: dict[str, str], dialect: str) -> str:
+_CATEGORICAL = {"status", "stage", "result", "category", "type", "source", "kind", "state", "period"}
+
+# columns worth sampling distinct values for, so the LLM uses the REAL enum values
+_CAT_COLS = {"status", "stage", "result", "state", "category", "kind", "type", "currency",
+             "period", "source", "level", "round", "proficiency", "rating"}
+
+
+def _sample_values(engine, table: str, cols) -> dict[str, list[str]]:
+    """Sample distinct values of low-cardinality categorical columns so generated
+    SQL uses the actual values (e.g. status='active', not 'Active')."""
+    if engine is None:
+        return {}
+    from sqlalchemy import text
+
+    out: dict[str, list[str]] = {}
+    try:
+        conn = engine.connect()
+    except Exception:
+        return {}
+    try:
+        for c in cols:
+            name = c["name"]
+            if name.lower() not in _CAT_COLS:
+                continue
+            try:
+                rows = conn.execute(text(
+                    f'SELECT DISTINCT "{name}" FROM "{table}" WHERE "{name}" IS NOT NULL LIMIT 15')).fetchall()
+            except Exception:
+                continue
+            vals = [str(r[0]) for r in rows if r[0] is not None]
+            if 1 <= len(vals) <= 12:
+                out[name] = vals
+    finally:
+        conn.close()
+    return out
+
+
+def _fk_by_col(fks) -> dict[str, tuple[str, str]]:
+    out: dict[str, tuple[str, str]] = {}
+    for fk in fks:
+        ref = fk.get("referred_table")
+        for cc, rc in zip(fk.get("constrained_columns", []), fk.get("referred_columns", [])):
+            if ref:
+                out[cc] = (ref, rc)
+    return out
+
+
+def _example_sql(name: str, cols, fk_by_col: dict[str, tuple[str, str]]) -> list[tuple[str, str]]:
+    """Deterministic, correct few-shot query patterns for a table (no LLM, no
+    hallucination). These ground the agent with concrete, runnable examples."""
+    colnames = [c["name"] for c in cols]
+    out: list[tuple[str, str]] = [
+        ("Preview rows", f"SELECT * FROM {name} LIMIT 10;"),
+        ("Row count", f"SELECT COUNT(*) AS n FROM {name};"),
+    ]
+    cat = next((c for c in colnames if c.lower() in _CATEGORICAL), None)
+    if cat:
+        out.append((f"Breakdown by {cat}",
+                    f"SELECT {cat}, COUNT(*) AS n FROM {name} GROUP BY {cat} ORDER BY n DESC;"))
+    if fk_by_col:
+        cc, (ref, rc) = next(iter(fk_by_col.items()))
+        out.append((f"Join to {ref}",
+                    f"SELECT a.*, b.*\nFROM {name} a\nJOIN {ref} b ON a.{cc} = b.{rc}\nLIMIT 10;"))
+    return out[:4]
+
+
+def _table_body(name: str, kind: str, cols, pk: set[str], fks, path_for: dict[str, str], dialect: str,
+                values: dict[str, list[str]] | None = None) -> str:
     domain = _domain_for(name)
     lines = [
         "# Overview",
@@ -69,15 +136,10 @@ def _table_body(name: str, kind: str, cols, pk: set[str], fks, path_for: dict[st
         f"`{name}` is a {kind.lower()} in the **{domain}** source system, exposed to Cortex "
         f"through a read-only connector. Cortex never copies this data — it reads it in place.",
         "",
-        "## Schema",
+        "# Schema",
         "",
     ]
-    fk_by_col: dict[str, tuple[str, str]] = {}
-    for fk in fks:
-        ref = fk.get("referred_table")
-        for cc, rc in zip(fk.get("constrained_columns", []), fk.get("referred_columns", [])):
-            if ref:
-                fk_by_col[cc] = (ref, rc)
+    fk_by_col = _fk_by_col(fks)
     for col in cols:
         flags = []
         cname = col["name"]
@@ -91,16 +153,26 @@ def _table_body(name: str, kind: str, cols, pk: set[str], fks, path_for: dict[st
 
     rels = [(cc, ref, rc) for cc, (ref, rc) in fk_by_col.items() if ref in path_for]
     if rels:
-        lines += ["", "## Relationships", ""]
+        lines += ["", "# Relationships", ""]
         for cc, ref, rc in rels:
             arrow = "(self-referencing hierarchy)" if ref == name else ""
             lines.append(f"- `{cc}` → [{_pretty(ref)}](/{path_for[ref]}) (`{rc}`) {arrow}".rstrip())
 
-    lines += ["", "## Citations", "", f"- {dialect} information_schema for `{name}`"]
+    if values:
+        lines += ["", "# Values", ""]
+        for col, vals in values.items():
+            lines.append(f"- `{col}`: {', '.join(vals)}")
+
+    lines += ["", "# Examples", ""]
+    for label, sql in _example_sql(name, cols, fk_by_col):
+        lines += [f"{label}:", "```sql", sql, "```", ""]
+
+    lines += ["# Citations", "", f"- {dialect} information_schema for `{name}`"]
     return "\n".join(lines)
 
 
-def source_concept(insp, name: str, kind: str, path_for: dict[str, str], dialect: str, owner: str | None) -> OKFConcept:
+def source_concept(insp, name: str, kind: str, path_for: dict[str, str], dialect: str, owner: str | None,
+                   engine=None) -> OKFConcept:
     """Build one OKF concept for a single source table/view."""
     cols = insp.get_columns(name)
     pk = set(insp.get_pk_constraint(name).get("constrained_columns") or [])
@@ -108,6 +180,7 @@ def source_concept(insp, name: str, kind: str, path_for: dict[str, str], dialect
         fks = insp.get_foreign_keys(name)
     except Exception:
         fks = []
+    values = _sample_values(engine, name, cols)
     domain = _domain_for(name)
     return make_concept(
         path=path_for[name],
@@ -116,7 +189,7 @@ def source_concept(insp, name: str, kind: str, path_for: dict[str, str], dialect
         description=f"{kind} `{name}` ({len(cols)} columns) from the {domain} source system.",
         resource=f"{dialect}:///{name}",
         tags=[domain.lower(), "source", "table" if kind == "Source Table" else "view"],
-        body=_table_body(name, kind, cols, pk, fks, path_for, dialect),
+        body=_table_body(name, kind, cols, pk, fks, path_for, dialect, values),
         owner=owner, domain=domain, sensitivity=_sensitivity_for(name),
         status="draft", verified=False, version="0.1.0", lineage=[name],
     )
@@ -155,9 +228,14 @@ def derive_entities(engine: Engine, owner: str | None = None) -> list[OKFConcept
         if ref not in path_for:
             continue
         title = _singular(ref)
-        body = [f"# {title}", "", f"Business entity resolved from the `{ref}` master table.", "",
-                "## Backed by", f"- [{_pretty(ref)}](/{path_for[ref]})", "", "## Referenced by"]
+        body = [f"# {title}", "",
+                f"The **{title}** entity is the business object resolved from the `{ref}` master "
+                f"table. It is referenced by {len(refs)} other table(s), which makes it a hub in the "
+                f"knowledge graph.", "",
+                "# Backed by", "", f"- [{_pretty(ref)}](/{path_for[ref]})", "", "# Referenced by", ""]
         body += [f"- [{_pretty(r)}](/{path_for[r]})" for r in sorted(refs) if r in path_for]
+        body += ["", "# Examples", "", "Preview:", "```sql", f"SELECT * FROM {ref} LIMIT 10;", "```", "",
+                 "Count:", "```sql", f"SELECT COUNT(*) AS n FROM {ref};", "```"]
         entities.append(make_concept(
             path=f"entities/{_slug(ref)}.md", type="Entity", title=title,
             description=f"Business entity backed by `{ref}`, referenced by {len(refs)} tables.",
@@ -165,6 +243,98 @@ def derive_entities(engine: Engine, owner: str | None = None) -> list[OKFConcept
             owner=owner, domain=_domain_for(ref), sensitivity="internal", status="draft", verified=False,
         ))
     return entities
+
+
+def derive_joins(engine: Engine, owner: str | None = None) -> list[OKFConcept]:
+    """Turn FK relationships into first-class Join reference concepts
+    (``references/joins/<a>__<b>.md``) that own the concrete ON clause — exactly
+    as the official OKF reference agent does. Cited from both tables' # Joins."""
+    insp = inspect(engine)
+    names = set(insp.get_table_names())
+    path_for = {n: f"tables/{n}.md" for n in names}
+    joins: dict[str, dict] = {}
+    for child in sorted(names):
+        try:
+            fks = insp.get_foreign_keys(child)
+        except Exception:
+            fks = []
+        for fk in fks:
+            parent = fk.get("referred_table")
+            if not parent or parent not in names:
+                continue
+            clause = " AND ".join(
+                f"{child}.{cc} = {parent}.{rc}"
+                for cc, rc in zip(fk.get("constrained_columns", []), fk.get("referred_columns", [])))
+            if not clause:
+                continue
+            if child == parent:
+                key = f"references/joins/{_slug(child)}__self.md"
+            else:
+                a, b = sorted([child, parent])
+                key = f"references/joins/{_slug(a)}__{_slug(b)}.md"
+            j = joins.setdefault(key, {"child": child, "parent": parent, "clauses": []})
+            if clause not in j["clauses"]:
+                j["clauses"].append(clause)
+
+    out: list[OKFConcept] = []
+    for path, j in sorted(joins.items()):
+        child, parent = j["child"], j["parent"]
+        selfj = child == parent
+        title = f"{_pretty(child)} self-hierarchy" if selfj else f"Join {_pretty(child)} to {_pretty(parent)}"
+        desc = (f"Self-referencing hierarchy on `{child}` ({j['clauses'][0]})." if selfj
+                else f"Join `{child}` to `{parent}` on {j['clauses'][0]}.")
+        body = [f"# {title}", "", desc, "", "# ON clause", "", "```sql", *j["clauses"], "```", "",
+                "# Tables", "", f"- [{_pretty(child)}](/{path_for[child]})"]
+        if not selfj:
+            body.append(f"- [{_pretty(parent)}](/{path_for[parent]})")
+        body += ["", "# Citations", "", f"- Foreign-key metadata for `{child}`"]
+        out.append(make_concept(
+            path=path, type="Reference", title=title, description=desc,
+            tags=["join", _domain_for(child).lower()], body="\n".join(body),
+            owner=owner, domain=_domain_for(child), sensitivity="internal",
+            status="draft", verified=False, version="0.1.0"))
+    return out
+
+
+_TABLE_LINK = re.compile(r"\]\((/tables/[a-zA-Z0-9_]+\.md)\)")
+
+
+def cross_link_concepts(concepts: list[OKFConcept]) -> list[OKFConcept]:
+    """Make links bidirectional: append a # Metrics and # Joins section to each
+    table (and # Metrics to each entity) pointing at the reference concepts that
+    involve it. Half the graph's edges live here."""
+    joins_for: dict[str, list[tuple[str, str]]] = {}
+    metrics_for: dict[str, list[tuple[str, str]]] = {}
+    for c in concepts:
+        title = c.frontmatter.get("title") or c.path.rsplit("/", 1)[-1].removesuffix(".md")
+        if c.path.startswith("references/joins/"):
+            for tp in dict.fromkeys(_TABLE_LINK.findall(c.body or "")):
+                joins_for.setdefault(tp, []).append((title, c.path))
+        elif c.path.startswith(("metrics/", "references/metrics/")):
+            for tp in dict.fromkeys(_TABLE_LINK.findall(c.body or "")):
+                metrics_for.setdefault(tp, []).append((title, c.path))
+
+    for c in concepts:
+        is_table = c.path.startswith("tables/")
+        is_entity = c.path.startswith("entities/")
+        if not (is_table or is_entity):
+            continue
+        target_tables = ["/" + c.path] if is_table else list(dict.fromkeys(_TABLE_LINK.findall(c.body or "")))
+        ms: list[tuple[str, str]] = []
+        js: list[tuple[str, str]] = []
+        for tp in target_tables:
+            ms += metrics_for.get(tp, [])
+            js += joins_for.get(tp, [])
+        ms = list(dict.fromkeys(ms))
+        js = list(dict.fromkeys(js))
+        add: list[str] = []
+        if ms:
+            add += ["", "# Metrics", ""] + [f"- [{t}](/{p.lstrip('/')})" for t, p in ms[:12]]
+        if js and is_table:
+            add += ["", "# Joins", ""] + [f"- [{t}](/{p.lstrip('/')})" for t, p in js[:12]]
+        if add:
+            c.body = (c.body or "").rstrip() + "\n" + "\n".join(add) + "\n"
+    return concepts
 
 
 def build_generic_concepts(engine: Engine, owner: str | None = None) -> list[OKFConcept]:

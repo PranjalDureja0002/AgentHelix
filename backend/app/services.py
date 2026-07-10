@@ -211,6 +211,8 @@ def ensure_demo_ready(db: Session) -> None:
     from .db import get_source_engine
 
     ws = bootstrap_defaults(db)
+    if not get_settings().auto_seed_demo:
+        return  # clean start: personas + workspace only, no auto-seeded lake
 
     engine = get_source_engine()
     if "hr_dim_employee" not in sa_inspect(engine).get_table_names():
@@ -228,6 +230,33 @@ def ensure_demo_ready(db: Session) -> None:
     ensure_hr_workforce_360(db, bundle)
 
 
+def ensure_lake_product(db: Session, bundle: models.Bundle, name: str) -> models.ContextProduct:
+    """Ensure a full-bundle Context Product exists over a compiled lake, so the
+    consumption API (and external copilot) can query the ENTIRE schema + policies.
+    ``concept_paths = []`` means 'all concepts in the bundle' (no curated subset)."""
+    slug = f"{bundle.slug}-product"
+    prod = db.scalar(select(models.ContextProduct).where(
+        models.ContextProduct.bundle_id == bundle.id, models.ContextProduct.slug == slug))
+    if prod is None:
+        # Starts as DRAFT: the owner must Run golden tests → Publish → Share in
+        # Context Ops before any external agent can reach it. (Sharing is gated
+        # on `shared`, so a draft lake is never exposed.)
+        prod = models.ContextProduct(
+            bundle_id=bundle.id, name=name, slug=slug,
+            purpose="Governed answers over the full HR Production Lake — schema, metrics, and policies.",
+            status=models.ProductStatus.DRAFT, concept_paths=[])
+        db.add(prod)
+        db.flush()
+    else:
+        prod.name = name
+        prod.concept_paths = []
+    # No golden tests are seeded — the owner authors or uploads their own suite
+    # in Context Ops (a genuine regression set, not canned questions).
+    db.commit()
+    db.refresh(prod)
+    return prod
+
+
 def bundle_okf_concepts(db: Session, bundle: models.Bundle) -> list[OKFConcept]:
     """Reconstruct OKFConcepts from the DB index for a bundle (non-stub)."""
     rows = db.scalars(
@@ -239,7 +268,8 @@ def bundle_okf_concepts(db: Session, bundle: models.Bundle) -> list[OKFConcept]:
 
 
 _LOG_ACTIONS = {"bundle.sync", "concept.create", "concept.edit", "concept.verify", "concept.delete",
-                "product.publish", "product.rollback", "datasource.seed_hr", "cdc.sync", "changerequest.accept"}
+                "product.publish", "product.rollback", "datasource.seed_hr", "cdc.sync", "changerequest.accept",
+                "contextops.apply"}
 
 
 def _write_log_md(db: Session, bundle: models.Bundle) -> None:
@@ -257,13 +287,19 @@ def _write_log_md(db: Session, bundle: models.Bundle) -> None:
         pass
 
 
-def compile_datasource_events(ds_id: int, workspace_id: int, name: str, slug: str, actor: str):
+def compile_datasource_events(ds_id: int, workspace_id: int, name: str, slug: str, actor: str,
+                              doc_datasource_ids: list[int] | None = None):
     """Generator that compiles a live DataSource into an OKF bundle, yielding
-    progress events (for SSE). Uses its own DB session (safe under streaming)."""
+    progress events (for SSE). Uses its own DB session (safe under streaming).
+
+    If ``doc_datasource_ids`` is given, the referenced Directory Files sources are
+    ingested into the SAME bundle — one Context Lake from two connectors."""
     from sqlalchemy import inspect as sa_inspect
 
     from . import datasource as ds_svc
-    from .connectors.sql import _objects, derive_entities, source_concept
+    from .connectors.sql import (
+        _objects, cross_link_concepts, derive_entities, derive_joins, source_concept,
+    )
     from .db import SessionLocal
 
     db = SessionLocal()
@@ -284,12 +320,15 @@ def compile_datasource_events(ds_id: int, workspace_id: int, name: str, slug: st
 
         concepts: list[OKFConcept] = []
         for i, (nm, kind) in enumerate(objs, 1):
-            concepts.append(source_concept(insp, nm, kind, path_for, dialect, actor))
+            concepts.append(source_concept(insp, nm, kind, path_for, dialect, actor, engine=engine))
             yield {"stage": "concept", "message": f"Modeling {nm}", "i": i, "total": total, "name": nm, "concept_type": kind}
 
         yield {"stage": "entities", "message": "Deriving business entities from foreign keys …"}
         entities = derive_entities(engine, owner=actor)
         concepts.extend(entities)
+        joins = derive_joins(engine, owner=actor)
+        concepts.extend(joins)
+        yield {"stage": "entities", "message": f"Derived {len(entities)} entities and {len(joins)} join paths"}
 
         from . import llm
         if llm.available():
@@ -311,6 +350,28 @@ def compile_datasource_events(ds_id: int, workspace_id: int, name: str, slug: st
             except Exception as e:  # noqa: BLE001
                 yield {"stage": "enrich", "message": f"AI enrichment skipped: {str(e)[:120]}"}
 
+        # make links bidirectional: tables ← metrics/joins, entities ← metrics
+        cross_link_concepts(concepts)
+
+        # fold in unstructured documents (Directory Files connectors) → same bundle
+        doc_ids = doc_datasource_ids or []
+        doc_total = 0
+        if doc_ids:
+            from .connectors import build_link_index, ingest_directory
+            link_index = build_link_index(concepts)
+            for did in doc_ids:
+                dds = db.get(models.DataSource, did)
+                if not dds or dds.kind != "files" or not dds.file_path:
+                    continue
+                yield {"stage": "documents", "message": f"Ingesting documents from {dds.name} …"}
+                docs = ingest_directory(dds.file_path, owner=actor, link_index=link_index, source_name=dds.name)
+                concepts.extend(docs)
+                doc_total += len(docs)
+                dds.table_count = len(docs)
+                yield {"stage": "documents",
+                       "message": f"Linked {len(docs)} document(s) from {dds.name} into the graph",
+                       "count": len(docs), "source": dds.name}
+
         yield {"stage": "link", "message": f"Linking the knowledge graph — {len(entities)} entities …"}
         res = sync_bundle(db, ws, concepts, name=name, slug=slug, actor=actor)
         yield {"stage": "index", "message": "Writing index.md + log.md …"}
@@ -325,9 +386,12 @@ def compile_datasource_events(ds_id: int, workspace_id: int, name: str, slug: st
             st.bundle_id = res["bundle_id"]
             st.schema_snapshot = cdc.schema_snapshot(engine)
         db.commit()
+        # ensure a full-bundle Context Product so the copilot can query everything
+        bundle_row = db.get(models.Bundle, res["bundle_id"])
+        ensure_lake_product(db, bundle_row, name)
         yield {"stage": "done", "message": "Context Lake ready.", "summary": res,
                "bundle_id": res["bundle_id"], "concepts": res["concepts"],
-               "entities": len(entities), "links": res["links"]}
+               "entities": len(entities), "links": res["links"], "documents": doc_total}
     except Exception as e:  # noqa: BLE001
         yield {"stage": "error", "message": str(e)[:300]}
     finally:
@@ -338,7 +402,7 @@ def upsert_concepts(db: Session, bundle: models.Bundle, concepts: list[OKFConcep
                     removed_paths: list[str] | None = None) -> None:
     """Incrementally update a bundle: upsert the given concepts, remove others,
     rebuild affected links, and regenerate index.md + log.md."""
-    from .okf import extract_links, generate_root_index, write_concept
+    from .okf import extract_links, write_concept, write_indexes
 
     root = Path(bundle.path)
     for rp in removed_paths or []:
@@ -367,6 +431,13 @@ def upsert_concepts(db: Session, bundle: models.Bundle, concepts: list[OKFConcep
             row.tags, row.timestamp, row.frontmatter, row.body = c.tags, c.timestamp, fm, c.body
             row.sensitivity = fm.get("sensitivity", row.sensitivity)
             row.domain = fm.get("domain", row.domain)
+            # keep first-class governance columns in sync with frontmatter
+            row.status = str(fm.get("status", row.status))
+            row.verified = bool(fm.get("verified", row.verified))
+            row.version = str(fm.get("version", row.version))
+            row.valid_from = fm.get("valid_from", row.valid_from)
+            row.valid_to = fm.get("valid_to", row.valid_to)
+            row.owner = fm.get("owner", row.owner)
         db.flush()
         write_concept(root, c)
 
@@ -393,7 +464,7 @@ def upsert_concepts(db: Session, bundle: models.Bundle, concepts: list[OKFConcep
     all_rows = db.scalars(select(models.Concept).where(
         models.Concept.bundle_id == bundle.id, models.Concept.is_stub == False)).all()  # noqa: E712
     okcs = [OKFConcept(path=r.path, frontmatter=r.frontmatter or {}, body=r.body or "") for r in all_rows]
-    (root / "index.md").write_text(generate_root_index(okcs, bundle.name), encoding="utf-8")
+    write_indexes(root, okcs, bundle.name)
     db.commit()
     _write_log_md(db, bundle)
 
@@ -405,7 +476,7 @@ def cdc_sync_events(ds_id: int, actor: str):
 
     from . import cdc
     from . import datasource as ds_svc
-    from .connectors.sql import derive_entities, source_concept
+    from .connectors.sql import cross_link_concepts, derive_entities, derive_joins, source_concept
     from .db import SessionLocal
 
     db = SessionLocal()
@@ -445,17 +516,19 @@ def cdc_sync_events(ds_id: int, actor: str):
         path_for = {t: f"tables/{t}.md" for t in current}
         rederived: list[OKFConcept] = []
         for i, t in enumerate(sorted(affected), 1):
-            rederived.append(source_concept(insp, t, "Source Table", path_for, dialect, actor))
+            rederived.append(source_concept(insp, t, "Source Table", path_for, dialect, actor, engine=engine))
             yield {"stage": "remodel", "message": f"Re-modeling {t}", "i": i, "total": len(affected), "name": t}
 
         entities = derive_entities(engine, owner=actor)
+        joins = derive_joins(engine, owner=actor)
         removed = [f"tables/{t}.md" for t in dropped]
         yield {"stage": "apply", "message": "Applying incremental update to the Context Lake …"}
         db.add(models.AuditLog(actor=actor, action="cdc.sync", subject=bundle.name,
                                detail={"row_changes": len(changes), "tables": len(affected),
                                        "new": len(new_tables), "dropped": len(dropped)}))
         db.flush()
-        upsert_concepts(db, bundle, rederived + entities, removed_paths=removed)
+        batch = cross_link_concepts(rederived + entities + joins)
+        upsert_concepts(db, bundle, batch, removed_paths=removed)
         state.watermark = changes[-1]["id"] if changes else state.watermark
         state.schema_snapshot = current
         state.last_sync_at = datetime.now(timezone.utc)

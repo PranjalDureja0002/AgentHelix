@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     app_name: str = "Cortex — The Semantic Layer"
     app_env: str = "dev"
 
+    # When false, the platform starts empty (no auto-seeded source/bundle) — the
+    # clean state for a live demo. Set AUTO_SEED_DEMO=true for the self-demo.
+    auto_seed_demo: bool = False
+
     # Platform metadata store (governed concept index, approvals, ledger, ...).
     database_url: str = f"sqlite:///{(DATA_DIR / 'platform.db').as_posix()}"
 
@@ -39,7 +43,7 @@ class Settings(BaseSettings):
     # --- LLM (concept authoring, Talk-to-Data, document extraction) ---
     llm_provider: str = "auto"  # auto | openai | gemini | off
     openai_api_key: str | None = None
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = "gpt-5-mini-2025-08-07"
     # Gemini (secondary / optional).
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"

@@ -62,7 +62,7 @@ def _link_sources(body: str, sql: str | None, table_names: set[str], path_for: d
     text = f"{body}\n{sql or ''}".lower()
     hits = sorted({t for t in table_names if re.search(rf"\b{re.escape(t)}\b", text)})
     if hits:
-        body += "\n\n## Sources\n" + "\n".join(f"- [{t}](/{path_for[t]})" for t in hits[:6])
+        body += "\n\n# Sources\n" + "\n".join(f"- [{t}](/{path_for[t]})" for t in hits[:6])
     return body
 
 

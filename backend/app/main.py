@@ -21,6 +21,7 @@ from .api import (
     concepts,
     connectors,
     consume,
+    contextops,
     datasources,
     governance,
     health,
@@ -71,5 +72,5 @@ app.add_middleware(
 )
 
 for module in (health, workspaces, connectors, datasources, bundles, concepts, products, talk,
-               governance, io, timeline, projects, cdc, consume):
+               governance, io, timeline, projects, cdc, consume, contextops):
     app.include_router(module.router)

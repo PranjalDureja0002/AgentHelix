@@ -1,15 +1,19 @@
 """Data source endpoints — connect a live Postgres, test, introspect, seed."""
 from __future__ import annotations
 
+import re
+import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import datasource as ds_svc
 from .. import models
+from ..config import DATA_DIR
 from ..db import get_db
 from ..rbac import require
 
@@ -24,6 +28,11 @@ class PostgresConn(BaseModel):
     username: str
     password: str = ""
     sslmode: str | None = None
+
+
+class FilesConn(BaseModel):
+    name: str
+    directory: str
 
 
 def _ws(db: Session, user: models.User) -> models.Workspace:
@@ -54,6 +63,70 @@ def create_postgres(body: PostgresConn, db: Session = Depends(get_db),
     out = ds_svc.to_dict(ds)
     out["test"] = res
     return out
+
+
+@router.post("/files")
+def create_files(body: FilesConn, db: Session = Depends(get_db),
+                 user: models.User = Depends(require("connector.run"))) -> dict:
+    ws = _ws(db, user)
+    ds = models.DataSource(workspace_id=ws.id, kind="files", name=body.name,
+                           file_path=body.directory.strip().strip('"'))
+    res = ds_svc.test_connection(ds)
+    ds.status = "ok" if res["ok"] else "error"
+    ds.status_detail = None if res["ok"] else res.get("error")
+    ds.table_count = res.get("files") if res["ok"] else None
+    ds.last_tested_at = datetime.now(timezone.utc)
+    db.add(ds)
+    db.commit()
+    db.refresh(ds)
+    out = ds_svc.to_dict(ds)
+    out["test"] = res
+    return out
+
+
+@router.post("/files/upload")
+async def upload_files(
+    name: str = Form("Uploaded documents"),
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(require("connector.run")),
+) -> dict:
+    """Upload files (or a folder) from the browser → save into a managed directory
+    and register it as a Directory data source. The friendly alternative to typing
+    a server path."""
+    ws = _ws(db, user)
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "docs"
+    dest = DATA_DIR / "uploads" / f"{slug}-{uuid.uuid4().hex[:6]}"
+    dest.mkdir(parents=True, exist_ok=True)
+    saved = 0
+    for f in files:
+        fn = Path(f.filename or "").name  # flatten any folder paths from webkitdirectory
+        if not fn:
+            continue
+        (dest / fn).write_bytes(await f.read())
+        saved += 1
+    ds = models.DataSource(workspace_id=ws.id, kind="files", name=name, file_path=str(dest))
+    res = ds_svc.test_connection(ds)
+    ds.status = "ok" if res["ok"] else "error"
+    ds.status_detail = None if res["ok"] else res.get("error")
+    ds.table_count = res.get("files") if res["ok"] else saved
+    ds.last_tested_at = datetime.now(timezone.utc)
+    db.add(ds)
+    db.commit()
+    db.refresh(ds)
+    out = ds_svc.to_dict(ds)
+    out["test"] = res
+    return out
+
+
+@router.get("/{ds_id}/files")
+def files(ds_id: int, db: Session = Depends(get_db), _=Depends(require("concept.read"))) -> dict:
+    ds = db.get(models.DataSource, ds_id)
+    if ds is None or ds.kind != "files":
+        raise HTTPException(404, "files data source not found")
+    from ..connectors.documents import list_directory
+
+    return {"data_source": ds_svc.to_dict(ds), "files": list_directory(ds.file_path or "")}
 
 
 @router.post("/{ds_id}/test")

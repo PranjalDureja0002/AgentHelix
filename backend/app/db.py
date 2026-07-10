@@ -48,8 +48,39 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+def _add_missing_columns() -> None:
+    """Tiny idempotent migration: ADD COLUMN for fields introduced after a table
+    was first created (SQLAlchemy's create_all never ALTERs). SQLite-only; safe."""
+    if not settings.database_url.startswith("sqlite"):
+        return
+    from sqlalchemy import inspect, text
+
+    wanted = {
+        "context_products": {
+            "shared": "BOOLEAN DEFAULT 0",
+            "share_token": "VARCHAR(64)",
+            "shared_at": "DATETIME",
+        },
+        "golden_tests": {
+            "last_answer": "TEXT",
+            "last_score": "FLOAT",
+        },
+    }
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        for table, cols in wanted.items():
+            if table not in tables:
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
+            for col, ddl in cols.items():
+                if col not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
+
+
 def init_db() -> None:
     """Create all platform tables. Called on startup (idempotent)."""
     from . import models  # noqa: F401  (register mappers)
 
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns()

@@ -16,11 +16,12 @@ export function Dashboard() {
               <Logo size={26} />
             </div>
             <div className="hidden items-center gap-2.5 lg:flex">
-              <span className="inline-flex items-center rounded-lg border border-ink-900/[0.08] bg-paper-50 px-3 py-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-600">
-                Control Plane
+              <span className="inline-flex items-center gap-2 rounded-full border border-ink-900/[0.07] bg-white px-3 py-1.5 shadow-[0_1px_2px_rgba(20,23,28,0.05)]">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'linear-gradient(115deg,#2f6dff,#7c5cdb,#e26fb0)' }} />
+                <span className="text-[11.5px] font-semibold tracking-tight text-ink-700">Enterprise Context Fabric</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-ink-900/[0.08] bg-white px-3 py-1.5 text-[11px] text-ink-500 shadow-card-soft">
-                HR &amp; Finance · OKF
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/[0.08] bg-paper-50 px-3 py-1.5 text-[11px] font-medium text-ink-500">
+                HR &amp; Finance · OKF-native
               </span>
             </div>
             <div className="ml-auto flex items-center gap-2.5">

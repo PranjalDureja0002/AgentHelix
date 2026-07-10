@@ -68,7 +68,7 @@ export function OverviewTab() {
         <PanelHeader title="Get started" icon={<ArrowRight size={15} />} className="border-b border-ink-900/[0.06]" />
         <div className="grid grid-cols-1 divide-y divide-ink-900/[0.06] md:grid-cols-3 md:divide-x md:divide-y-0">
           <StartCard to="/app/graph" icon={<Network size={18} />} title="Explore the graph" body="See the HR & Finance knowledge graph — click a node to open its concept." />
-          <StartCard to="/app/studio" icon={<Boxes size={18} />} title="Author in Studio" body="Edit concepts, verify them, and publish the HR Workforce 360 Context Product." />
+          <StartCard to="/app/atlas" icon={<Boxes size={18} />} title="Curate in Atlas" body="Open the OKF repo — view, edit, and add concepts, or drop a raw file and let the lake re-sync." />
           <StartCard to="/app/talk" icon={<MessageSquare size={18} />} title="Talk to your data" body="Ask a governed question — watch the shield, masking, and ledger in action." />
         </div>
       </div>
