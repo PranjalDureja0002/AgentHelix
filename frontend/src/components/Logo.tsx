@@ -1,7 +1,7 @@
 import { clsx } from '../lib/format'
-import { BRAND } from '../brand'
-import pwcWordmark from '../pwc-assets/pwc-com-wordmark.png'
+import logo from '../pwc-assets/newlogo.png'
 
+// Context Helix brand lockup (DNA helix mark + wordmark).
 export function Logo({
   className,
   subtitle,
@@ -14,18 +14,11 @@ export function Logo({
   return (
     <div className={clsx('flex items-center gap-2.5', className)}>
       <img
-        src={pwcWordmark}
-        alt="PwC"
-        className="w-auto shrink-0 select-none"
-        style={{ height: Math.round(size * 0.74) }}
+        src={logo}
+        alt="Context Helix"
+        className="w-auto select-none"
+        style={{ height: Math.round(size * 1.7) }}
       />
-      <span className="w-px shrink-0 rounded-full bg-ink-900/15" style={{ height: Math.round(size * 0.6) }} aria-hidden="true" />
-      <span
-        className="font-serif font-bold leading-none tracking-tight text-ink-900"
-        style={{ fontSize: Math.max(14, Math.round(size * 0.52)) }}
-      >
-        {BRAND.name}
-      </span>
       {subtitle && (
         <span className="hidden rounded-md border border-ink-900/[0.10] bg-white px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-500 sm:inline-block">
           {subtitle}

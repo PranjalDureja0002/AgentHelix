@@ -1,4 +1,4 @@
-// Fetch wrapper for the Cortex backend. Injects the current persona as the
+// Fetch wrapper for the Context Helix backend. Injects the current persona as the
 // X-User-Email header (dev auth), so RBAC + sensitivity gates are exercised.
 import { currentEmail } from './session'
 

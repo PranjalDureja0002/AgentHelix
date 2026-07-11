@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
 from .api import (
+    analytics,
     bundles,
     cdc,
     concepts,
@@ -72,5 +73,5 @@ app.add_middleware(
 )
 
 for module in (health, workspaces, connectors, datasources, bundles, concepts, products, talk,
-               governance, io, timeline, projects, cdc, consume, contextops):
+               governance, io, timeline, projects, cdc, consume, contextops, analytics):
     app.include_router(module.router)

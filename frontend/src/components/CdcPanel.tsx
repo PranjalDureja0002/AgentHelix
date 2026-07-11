@@ -103,7 +103,7 @@ export function CdcPanel({ ds, onClose }: { ds: any; onClose: () => void }) {
 
             {compiled && !enabled && (
               <div className="space-y-2">
-                <p className="text-[12.5px] text-ink-500">Installs lightweight DB triggers that log every row change to a <code className="font-mono">_cortex_cdc_log</code> table — no Kafka, no pipelines. New/changed rows, and even new tables or columns, are then captured.</p>
+                <p className="text-[12.5px] text-ink-500">Installs lightweight DB triggers that log every row change to a dedicated change-log table — no Kafka, no pipelines. New/changed rows, and even new tables or columns, are then captured.</p>
                 <button onClick={enable} disabled={!canRun || busy === 'enable'} className="inline-flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-brand-600 disabled:opacity-40">
                   {busy === 'enable' ? <Loader2 size={15} className="animate-spin" /> : <RadioTower size={15} />} Enable capture
                 </button>

@@ -37,7 +37,7 @@ def bootstrap_defaults(db: Session) -> models.Workspace:
         ws = models.Workspace(
             name="HR & Finance",
             slug="hr-finance",
-            description="MVP workspace — HR primary + light Finance, on OKF.",
+            description="MVP workspace — HR primary + light Finance.",
         )
         db.add(ws)
         db.flush()
@@ -336,7 +336,7 @@ def compile_datasource_events(ds_id: int, workspace_id: int, name: str, slug: st
                 enrich_descriptions, generate_business_concepts, guess_domain, schema_summary,
             )
             domain = guess_domain(engine)
-            yield {"stage": "enrich", "message": f"AI ({llm.provider_name()}) is authoring business meaning for the {domain} domain …"}
+            yield {"stage": "enrich", "message": f"AI is authoring business meaning for the {domain} domain …"}
             try:
                 summ = schema_summary(engine)
                 descs = enrich_descriptions(summ, domain)

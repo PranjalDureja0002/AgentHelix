@@ -82,7 +82,7 @@ export function GraphExplorerTab() {
       <TabHeader
         eyebrow="Context Graph"
         title="The knowledge graph"
-        sub="Concepts are nodes; OKF links are edges. Click a legend type to isolate it (others dim); double-click a node to focus its neighborhood. Scroll to zoom, drag to pan."
+        sub="Concepts are nodes; context links are edges. Click a legend type to isolate it (others dim); double-click a node to focus its neighborhood. Scroll to zoom, drag to pan."
         right={
           <div className="flex items-center gap-2">
             <Chip variant="light" icon={<Network size={13} />}>{graph.data?.stats?.concepts ?? 0} · {graph.data?.stats?.edges ?? 0} edges</Chip>
@@ -161,7 +161,7 @@ export function GraphExplorerTab() {
             {mode === 'concept' && (selected && idByPath.get(selected) ? (
               <ConceptView conceptId={idByPath.get(selected)!} onLink={openConcept} />
             ) : (
-              <Empty icon={<Network size={26} />} text={selected ? 'Unwritten stub node — no file yet.' : 'Click a node to open its OKF file.'} />
+              <Empty icon={<Network size={26} />} text={selected ? 'Unwritten stub node — no file yet.' : 'Click a node to open its context file.'} />
             ))}
           </div>
         </aside>

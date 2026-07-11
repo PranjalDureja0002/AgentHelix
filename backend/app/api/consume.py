@@ -162,15 +162,15 @@ def data(body: DataReq, db: Session = Depends(get_db),
 def mcp_manifest() -> dict:
     """MCP-style tool manifest describing how an agent consumes the Context Lake."""
     return {
-        "name": "cortex-okf",
+        "name": "context-helix",
         "version": "0.1",
-        "description": "OKF Context Lake — governed enterprise knowledge for AI agents.",
+        "description": "Context Lake — governed enterprise knowledge for AI agents.",
         "tools": [
             {"name": "list_products", "description": "List available Context Products.", "http": "GET /consume/products"},
             {"name": "get_index", "description": "Progressive-disclosure index.md of a product.", "http": "GET /consume/products/{slug}/index"},
             {"name": "get_pack", "description": "Compiled briefing pack (metrics, glossary, rules, anti-patterns).", "http": "GET /consume/products/{slug}/pack"},
             {"name": "search_context", "description": "Search concepts; returns paths, snippets and citations.", "http": "GET /consume/search?q=&product="},
-            {"name": "get_concept", "description": "Fetch one concept's full OKF content.", "http": "GET /consume/concept?path=&product="},
+            {"name": "get_concept", "description": "Fetch one concept's full content.", "http": "GET /consume/concept?path=&product="},
             {"name": "query_data", "description": "Ask a data question; the platform generates governed SQL, shields it, runs it read-only, and returns rows + citations.", "http": "POST /consume/data {question, product}"},
         ],
     }

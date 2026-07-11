@@ -42,6 +42,11 @@ def index():
     return FileResponse(HERE / "index.html")
 
 
+@app.get("/brain.png")
+def brain():
+    return FileResponse(HERE / "brain.png")
+
+
 @app.get("/llm")
 def llm_status():
     return {"llm": bool(OPENAI_KEY), "model": OPENAI_MODEL if OPENAI_KEY else None}

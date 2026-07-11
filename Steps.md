@@ -3,8 +3,8 @@ Click Context Connect. Point at your HRMS Context (Neon, PostgreSQL) source → 
 Now add the documents: on the Directory connector card, open the drawer → Upload files → Choose files → select the 10 files in sample_docs\hr_policies_q1_2026\ → Upload & connect. → "And 10 HR policy documents."
 Say: "Structured and unstructured — the two halves of every enterprise. Most tools make you pick one. We take both."
 
-Act 2 · Compile to a governed lake — Context Foundry (2 min — the first wow)
-Click Context Foundry → Build Context Lake.
+Act 2 · Compile to a governed lake — Context Composer (2 min — the first wow)
+Click Context Composer → Build Context Lake.
 Pick HRMS Context (Neon) as the structured source, tick the HR Policies (Directory) source, name it HR Production Lake, click Transform to Context Lake.
 Let it stream and narrate: Connect → Discover → Model → Entities → AI author → Documents → Link graph → Ready.
 Say: "Raw tables are becoming business meaning — the AI is authoring governed metrics, glossary, and rules from the schema; foreign keys become join concepts; the policy PDFs are summarized and linked to the tables they govern. About 110 governed concepts — every one draft, awaiting human sign-off."

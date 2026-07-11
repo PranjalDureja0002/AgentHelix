@@ -212,7 +212,7 @@ export function ContextOpsTab() {
           </div>
         </div>
         {dbSources.length === 0 ? (
-          <Empty icon={<Database size={24} />} text="No database connected yet. Add a PostgreSQL source in Context Connect and compile it into a lake, then enable capture here." />
+          <Empty icon={<Database size={24} />} text="No database connected yet. Add a database source in Context Connect and compile it into a lake, then enable capture here." />
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {dbSources.map((s) => <CdcSourceCard key={s.id} ds={s} onManage={() => setCdcFor(s)} />)}

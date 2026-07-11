@@ -128,7 +128,7 @@ export function StudioTab() {
       <TabHeader
         eyebrow="Context Ops"
         title={<>Version, publish &amp; <span className="text-sheen">share</span></>}
-        sub="The release lifecycle for your Context Lake — one governed approval gate (OKF conformance + golden tests), semantic versioning, and controlled sharing to external agents through the Consumption API."
+        sub="The release lifecycle for your Context Lake — one governed approval gate (conformance + golden tests), semantic versioning, and controlled sharing to external agents through the Consumption API."
         right={
           (products.data?.length ?? 0) > 0 ? (
             <select value={productId ?? ''} onChange={(e) => setProductId(Number(e.target.value))}
@@ -147,7 +147,7 @@ export function StudioTab() {
       )}
 
       {!product ? (
-        <Empty icon={<Boxes size={28} />} text="No Context Product yet. Compile a lake in Context Foundry, then version and publish it here." />
+        <Empty icon={<Boxes size={28} />} text="No Context Product yet. Compile a lake in Context Composer, then version and publish it here." />
       ) : (
         <>
           {/* lifecycle stepper */}
@@ -203,7 +203,7 @@ export function StudioTab() {
                     {publishing ? 'Publishing…' : 'Publish release'}
                   </button>
                 </div>
-                {publishing && <div className="flex items-center gap-2 text-[11.5px] text-ink-400"><Loader2 size={13} className="animate-spin" /> Running the release gate — OKF conformance + golden tests — then packaging the version…</div>}
+                {publishing && <div className="flex items-center gap-2 text-[11.5px] text-ink-400"><Loader2 size={13} className="animate-spin" /> Running the release gate — conformance + golden tests — then packaging the version…</div>}
                 {!canPublish && <div className="text-[11px] text-ink-400">Publishing &amp; sharing require the Owner or Admin persona (top-right).</div>}
 
                 {product.versions?.length > 0 && (
@@ -211,7 +211,7 @@ export function StudioTab() {
                     <div className="flex items-center justify-between">
                       <div className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">Versions &amp; portability</div>
                       <div className="flex gap-3">
-                        <button onClick={() => window.open(`${API_BASE}/products/${product.id}/export`, '_blank')} className="inline-flex items-center gap-1 text-[11px] text-brand-600 hover:underline"><Download size={12} /> Export OKF</button>
+                        <button onClick={() => window.open(`${API_BASE}/products/${product.id}/export`, '_blank')} className="inline-flex items-center gap-1 text-[11px] text-brand-600 hover:underline"><Download size={12} /> Export bundle</button>
                         {product.versions.length >= 2 && <button onClick={diff} className="inline-flex items-center gap-1 text-[11px] text-brand-600 hover:underline"><GitCompare size={12} /> Diff last two</button>}
                       </div>
                     </div>
@@ -289,7 +289,7 @@ function SharePanel({ product, shared, published, canShare, onToggle }: { produc
   const rest = `${API_BASE}/consume`
   const mcpConfig = `{
   "mcpServers": {
-    "cortex-okf": {
+    "context-helix": {
       "url": "${rest}/mcp",
       "headers": { "X-Share-Token": "${token}" }
     }

@@ -12,7 +12,6 @@ import {
   Plus,
   Rows3,
   Server,
-  Sparkles,
   Table2,
   Trash2,
   Upload,
@@ -51,7 +50,7 @@ export function ConnectorsTab() {
       <TabHeader
         eyebrow="Context Connect"
         title={<>Connect your <span className="text-sheen">enterprise data</span></>}
-        sub="Structured systems and document stores read in place — never copied. Connect PostgreSQL and a document Directory, then compile BOTH into one governed Context Lake."
+        sub="Connect your databases and document stores — read in place — then compile them into one governed Context Lake."
         right={<Badge tone="info"><Database size={13} />{sources.data?.length ?? 0} configured</Badge>}
       />
 
@@ -69,7 +68,7 @@ export function ConnectorsTab() {
         {sources.data && sources.data.length > 0 ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {sources.data.map((ds) => (
-              <DataSourceCard key={ds.id} ds={ds} canRun={canRun} setBanner={setBanner}
+              <DataSourceCard key={ds.id} ds={ds} canRun={canRun}
                 onTables={() => setTablesFor(ds)} reload={sources.reload} />
             ))}
           </div>
@@ -77,7 +76,7 @@ export function ConnectorsTab() {
           <div className="rounded-2xl border border-dashed border-ink-900/[0.14] bg-paper-50 p-8 text-center">
             <Server size={26} className="mx-auto text-ink-300" />
             <div className="mt-2 text-[14px] font-semibold text-ink-800">No sources yet</div>
-            <p className="mt-1 text-[12.5px] text-ink-500">Pick a connector below — connect PostgreSQL and a document Directory.</p>
+            <p className="mt-1 text-[12.5px] text-ink-500">Pick a connector below to attach a source.</p>
           </div>
         )}
       </section>
@@ -160,21 +159,8 @@ function ConnectorCard({ c, onClick, disabled }: { c: Connector; onClick: () => 
 }
 
 // ── configured source card ──────────────────────────────────────────────────
-function DataSourceCard({ ds, canRun, onTables, reload, setBanner }: { ds: any; canRun: boolean; onTables: () => void; reload: () => void; setBanner: (b: Banner) => void }) {
-  const [busy, setBusy] = useState('')
+function DataSourceCard({ ds, canRun, onTables, reload }: { ds: any; canRun: boolean; onTables: () => void; reload: () => void }) {
   const isFiles = ds.kind === 'files'
-  async function seed() {
-    setBusy('seed')
-    try {
-      const r: any = await apiPost(`/datasources/${ds.id}/seed-hr`)
-      setBanner({ ok: true, text: `Generated ${r.tables} HR tables (${r.total_rows.toLocaleString()} rows) into "${ds.name}".` })
-      reload()
-    } catch (e: any) {
-      setBanner({ ok: false, text: String(e?.message ?? e) })
-    } finally {
-      setBusy('')
-    }
-  }
   async function remove() {
     await apiDelete(`/datasources/${ds.id}`)
     reload()
@@ -202,11 +188,6 @@ function DataSourceCard({ ds, canRun, onTables, reload, setBanner }: { ds: any; 
           <button onClick={onTables} className="inline-flex items-center gap-1 rounded-lg border border-ink-900/[0.1] bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-ink-700 hover:border-ink-900/25">
             {isFiles ? <><FileText size={13} /> Files</> : <><Table2 size={13} /> Tables</>}
           </button>
-          {canRun && !isFiles && (
-            <button onClick={seed} disabled={busy === 'seed'} className="inline-flex items-center gap-1 rounded-lg bg-ink-900 px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-ink-800 disabled:opacity-40">
-              {busy === 'seed' ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Seed HR (30)
-            </button>
-          )}
           {canRun && (
             <button onClick={remove} className="rounded-lg p-1.5 text-ink-400 hover:bg-danger/10 hover:text-danger">
               <Trash2 size={14} />
@@ -323,7 +304,7 @@ function parseConn(s: string) {
 
 // ── PostgreSQL connect drawer ───────────────────────────────────────────────
 function PostgresDrawer({ onClose, onConnected }: { onClose: () => void; onConnected: (ds: any) => void }) {
-  const [form, setForm] = useState({ name: 'HR Production (Postgres)', host: 'localhost', port: 5432, database: '', username: 'postgres', password: '', sslmode: '' })
+  const [form, setForm] = useState({ name: 'Production database', host: 'localhost', port: 5432, database: '', username: 'postgres', password: '', sslmode: '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const set = (k: string, v: any) => setForm({ ...form, [k]: v })
@@ -384,7 +365,7 @@ function PostgresDrawer({ onClose, onConnected }: { onClose: () => void; onConne
           </Field>
           {err && <div className="rounded-lg border border-danger/30 bg-danger/[0.06] p-3 text-[12.5px] text-danger">{err}</div>}
           <p className="text-[11.5px] leading-relaxed text-ink-400">
-            After connecting, use <b className="text-ink-600">Seed HR (30)</b> on the source card to generate a realistic 31-table HR schema into an empty database — then introspect its raw tables.
+            After connecting, browse the source's tables — Context Helix reads schemas and rows in place, never copying them.
           </p>
         </div>
 
@@ -401,7 +382,7 @@ function PostgresDrawer({ onClose, onConnected }: { onClose: () => void; onConne
 // ── Directory (files) connect drawer ────────────────────────────────────────
 function DirectoryDrawer({ bundleId, onClose, onConnected, setBanner }: { bundleId?: number; onClose: () => void; onConnected: (ds: any) => void; setBanner: (b: Banner) => void }) {
   const [mode, setMode] = useState<'upload' | 'path'>('upload')
-  const [name, setName] = useState('HR Policies (Directory)')
+  const [name, setName] = useState('')
   const [directory, setDirectory] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState('')
@@ -411,16 +392,19 @@ function DirectoryDrawer({ bundleId, onClose, onConnected, setBanner }: { bundle
   async function connect() {
     setBusy('connect')
     setErr(null)
+    // Fall back to a sensible name if the field is left blank.
+    const finalName = name.trim()
+      || (mode === 'path' && directory ? (directory.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'Document store') : 'Document store')
     try {
       let ds: any
       if (mode === 'upload') {
         if (!files.length) { setErr('Choose at least one file, or a folder.'); setBusy(''); return }
         const form = new FormData()
-        form.append('name', name)
+        form.append('name', finalName)
         files.forEach((f) => form.append('files', f))
         ds = await apiUpload('/datasources/files/upload', form)
       } else {
-        ds = await apiPost('/datasources/files', { name, directory })
+        ds = await apiPost('/datasources/files', { name: finalName, directory })
       }
       if (ds.test?.ok) onConnected(ds)
       else setErr(ds.test?.error || 'no ingestable files found')
@@ -462,7 +446,7 @@ function DirectoryDrawer({ bundleId, onClose, onConnected, setBanner }: { bundle
           <button onClick={onClose} className="rounded-lg p-1.5 text-ink-400 hover:bg-paper-100"><X size={18} /></button>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
-          <Field label="Connection name"><input className={fld} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Connection name"><input className={fld} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Policy documents" /></Field>
 
           <div className="inline-flex w-full items-center gap-0.5 rounded-lg border border-ink-900/[0.08] bg-paper-100/80 p-0.5">
             {([['upload', 'Upload files'], ['path', 'Server folder']] as const).map(([m, label]) => (
@@ -502,9 +486,8 @@ function DirectoryDrawer({ bundleId, onClose, onConnected, setBanner }: { bundle
           )}
 
           <p className="text-[11.5px] leading-relaxed text-ink-400">
-            After connecting, compile this together with your PostgreSQL source in
-            <b className="text-ink-600"> Context Foundry → Build Context Lake</b> to form one
-            <b className="text-ink-600"> HR Production Lake</b>.
+            After connecting, compile this together with your other sources in
+            <b className="text-ink-600"> Context Composer → Build Context Lake</b> to form one governed Context Lake.
           </p>
           {err && <div className="rounded-lg border border-danger/30 bg-danger/[0.06] p-3 text-[12.5px] text-danger">{err}</div>}
           <button onClick={connect} disabled={busy === 'connect' || (mode === 'path' ? !directory : !files.length)} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand-500 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-brand-600 disabled:opacity-40">
@@ -512,10 +495,10 @@ function DirectoryDrawer({ bundleId, onClose, onConnected, setBanner }: { bundle
           </button>
 
           <form onSubmit={importZip} className="space-y-2 border-t border-ink-900/[0.06] pt-5">
-            <div className="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-400">Import an OKF bundle (.zip)</div>
+            <div className="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-400">Import a Context Lake bundle (.zip)</div>
             <input type="file" name="file" accept=".zip" className="block w-full text-[12px] file:mr-3 file:rounded-lg file:border-0 file:bg-ink-900 file:px-3 file:py-1.5 file:text-white" />
             <div className="flex gap-2">
-              <input name="name" defaultValue="Imported OKF bundle" className={fld} />
+              <input name="name" defaultValue="Imported Context Lake" className={fld} />
               <input name="slug" defaultValue="imported" className="w-24 rounded-lg border border-ink-900/[0.12] bg-paper-50 px-3 py-2 text-[13px] focus:outline-none" />
             </div>
             <button type="submit" disabled={busy === 'import'} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-brand-600 disabled:opacity-40"><Upload size={13} /> Import</button>

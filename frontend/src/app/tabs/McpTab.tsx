@@ -13,7 +13,7 @@ export function McpTab() {
 
   const config = JSON.stringify({
     mcpServers: {
-      'cortex-okf': { type: 'http', url: base, description: mcp.data?.description || 'OKF Context Lake' },
+      'context-helix': { type: 'http', url: base, description: mcp.data?.description || 'Context Lake' },
     },
   }, null, 2)
 
@@ -22,8 +22,8 @@ export function McpTab() {
       <TabHeader
         eyebrow="Context MCP Hub"
         title={<>Serve context to <span className="text-sheen">any agent</span></>}
-        sub="The governed front door. External copilots, MCP clients, and BI tools consume the OKF Context Lake here — read-only, cited, permission-aware. The platform never runs the agent; it serves the context."
-        right={<Badge tone="ok"><Plug size={13} /> {mcp.data?.name ?? 'cortex-okf'} · v{mcp.data?.version ?? '0.1'}</Badge>}
+        sub="The governed front door. External copilots, MCP clients, and BI tools consume the Context Lake here — read-only, cited, permission-aware. The platform never runs the agent; it serves the context."
+        right={<Badge tone="ok"><Plug size={13} /> {mcp.data?.name ?? 'context-helix'} · v{mcp.data?.version ?? '0.1'}</Badge>}
       />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

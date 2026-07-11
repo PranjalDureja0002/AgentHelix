@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { Logo } from '../components/Logo'
-import { PersonaSwitcher } from '../components/PersonaSwitcher'
+import { UserMenu } from '../components/UserMenu'
 import { Sidebar, TABS } from './Sidebar'
 import { clsx } from '../lib/format'
 
@@ -15,17 +15,13 @@ export function Dashboard() {
             <div className="lg:hidden">
               <Logo size={26} />
             </div>
-            <div className="hidden items-center gap-2.5 lg:flex">
-              <span className="inline-flex items-center gap-2 rounded-full border border-ink-900/[0.07] bg-white px-3 py-1.5 shadow-[0_1px_2px_rgba(20,23,28,0.05)]">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'linear-gradient(115deg,#2f6dff,#7c5cdb,#e26fb0)' }} />
-                <span className="text-[11.5px] font-semibold tracking-tight text-ink-700">Enterprise Context Fabric</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/[0.08] bg-paper-50 px-3 py-1.5 text-[11px] font-medium text-ink-500">
-                HR &amp; Finance · OKF-native
-              </span>
+            <div className="hidden items-center gap-3 lg:flex">
+              <span className="text-[12.5px] font-semibold tracking-tight text-ink-800">Enterprise Context Fabric</span>
+              <span className="h-3.5 w-px bg-ink-900/10" />
+              <span className="text-[11.5px] font-medium tracking-tight text-ink-400">Governed · Context-native</span>
             </div>
             <div className="ml-auto flex items-center gap-2.5">
-              <PersonaSwitcher />
+              <UserMenu />
             </div>
           </div>
         </header>

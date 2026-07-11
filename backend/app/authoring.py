@@ -340,7 +340,7 @@ def publish_product(db: Session, product: models.ContextProduct, decided_by: str
 
     reasons = []
     if not conformance["conformant"]:
-        reasons.append(f"{len(conformance['errors'])} OKF conformance error(s)")
+        reasons.append(f"{len(conformance['errors'])} conformance error(s)")
     if golden["failed"] > 0:
         reasons.append(f"{golden['failed']} golden test(s) failing")
 

@@ -39,7 +39,7 @@ function inline(text: string, onLink?: (path: string) => void): ReactNode[] {
   return out
 }
 
-// Lightweight markdown renderer with clickable OKF (.md) links.
+// Lightweight markdown renderer with clickable context (.md) links.
 export function MarkdownView({ body, onLink }: { body: string; onLink?: (path: string) => void }) {
   const lines = (body || '').split('\n')
   const out: ReactNode[] = []

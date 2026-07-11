@@ -21,7 +21,7 @@ A start-to-finish script for the leadership call: exact clicks, the SQL to paste
 ---
 
 ## Step 1 · Show the blank platform
-Open `localhost:5173`. Walk **Context Connect** (no sources) and **Context Foundry** (no projects). *"Nothing connected, nothing compiled — a blank slate."*
+Open `localhost:5173`. Walk **Context Connect** (no sources) and **Context Composer** (no projects). *"Nothing connected, nothing compiled — a blank slate."*
 
 ## Step 2 · Create the source database in Neon (run SQL)
 In Neon's **SQL Editor** (connected to `context_db`), paste and run **`sample_data/context_db.sql`**.
@@ -37,7 +37,7 @@ It creates **31 HR tables + 7,297 rows**. Refresh Neon's table browser. *"This i
 **Context Connect → Directory** connector → **Upload** → **Choose folder** → select `sample_docs/hr_policies_q1_2026` → **Upload & connect**. **10 documents** attached. *"Structured and unstructured — both halves of the enterprise."*
 
 ## Step 5 · Create a project and compile the lake
-**Context Foundry → New project** → name it e.g. **HR Production Lake** → Create.
+**Context Composer → New project** → name it e.g. **HR Production Lake** → Create.
 On its card, **Build Context Lake** → pick the **PostgreSQL** source, **tick** the **Directory** source, keep the lake name (it defaults to the project name), **Transform**. Narrate the live stream: *Connect → Model → Entities → AI author → Documents → Link graph → Ready.* → ~**85–90 governed concepts**.
 
 ## Step 5b · Publish & share the lake (so agents can use it)

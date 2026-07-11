@@ -58,7 +58,7 @@ def bundle_viz(bundle_id: int, db: Session = Depends(get_db), _=Depends(require(
 @router.post("/bundles/import")
 async def import_bundle(
     file: UploadFile = File(...),
-    name: str = Form("Imported OKF bundle"),
+    name: str = Form("Imported Context Lake"),
     slug: str = Form("imported"),
     workspace_id: int | None = Form(None),
     db: Session = Depends(get_db),
@@ -68,9 +68,9 @@ async def import_bundle(
     try:
         concepts = import_zip(data)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(400, f"not a valid OKF zip: {e}")
+        raise HTTPException(400, f"not a valid bundle zip: {e}")
     if not concepts:
-        raise HTTPException(400, "no OKF concepts (.md with frontmatter) found in the archive")
+        raise HTTPException(400, "no context concepts (.md with frontmatter) found in the archive")
     ws = (db.get(models.Workspace, workspace_id) if workspace_id
           else db.scalar(select(models.Workspace).order_by(models.Workspace.id)))
     if ws is None:

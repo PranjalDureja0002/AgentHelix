@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   Sparkles,
+  TerminalSquare,
   X,
 } from 'lucide-react'
 import { Empty, TabHeader } from '../../components/ui'
@@ -46,9 +47,9 @@ export function ProjectsTab() {
   return (
     <div className="space-y-8">
       <TabHeader
-        eyebrow="Context Foundry"
+        eyebrow="Context Composer"
         title="Compile data into a Context Lake"
-        sub="A project pairs a data source with a governed OKF knowledge base. Pick a connected source and watch raw tables transform into business ontology, live."
+        sub="A project pairs a data source with a governed Context Lake. Pick a connected source and watch raw tables transform into business ontology, live."
         right={canRun && (
           <button onClick={() => setShowNew((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-4 py-2 text-[13px] font-semibold text-white hover:bg-brand-600">
             <Plus size={15} /> New project
@@ -185,7 +186,7 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/10 text-brand-600"><Sparkles size={20} /></span>
               <div>
                 <div className="text-[15px] font-semibold text-ink-900">Build Context Lake · {ws.name}</div>
-                <div className="text-[11.5px] text-ink-400">Raw source tables → governed OKF ontology</div>
+                <div className="text-[11.5px] text-ink-400">Raw source tables → governed context ontology</div>
               </div>
             </div>
             <button onClick={onClose} disabled={running} className="rounded-lg p-1.5 text-ink-400 hover:bg-paper-100 disabled:opacity-30"><X size={18} /></button>
@@ -195,7 +196,7 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
             <div className="space-y-4 p-6">
               {sqlSources.length === 0 ? (
                 <div className="rounded-xl border border-warn/30 bg-warn/[0.06] p-4 text-[13px] text-warn">
-                  No connected database source. Go to <b>Connectors</b> and connect PostgreSQL first.
+                  No connected database source. Go to <b>Context Connect</b> and connect a database first.
                 </div>
               ) : (
                 <>
@@ -258,7 +259,7 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
                 <div className="flex flex-col items-center text-brand-500">
                   <motion.div animate={{ x: [0, 6, 0] }} transition={{ repeat: running ? Infinity : 0, duration: 1.1 }}><ArrowRight size={22} /></motion.div>
                 </div>
-                <Counter icon={<Boxes size={16} />} label="OKF concepts" value={done ? done.concepts : progress.i} tone="#2f6dff" highlight />
+                <Counter icon={<Boxes size={16} />} label="Context concepts" value={done ? done.concepts : progress.i} tone="#2f6dff" highlight />
               </div>
 
               {/* progress bar */}
@@ -266,16 +267,50 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
                 <motion.div className="h-full rounded-full" style={{ background: 'linear-gradient(90deg,#2f6dff,#7c5cdb)' }} animate={{ width: `${pct}%` }} transition={{ duration: 0.2 }} />
               </div>
 
-              {/* live log */}
-              <div ref={logRef} className="h-44 overflow-y-auto rounded-xl border border-ink-900/[0.08] bg-ink-900 p-3 font-mono text-[11.5px] leading-relaxed text-paper-100">
-                {events.map((e, i) => (
-                  <div key={i} className="flex gap-2">
-                    <span className="text-brand-400/80" style={{ color: '#7c9bff' }}>›</span>
-                    <span className={clsx(e.stage === 'concept' ? 'text-paper-200' : e.stage === 'done' ? 'text-ok' : e.stage === 'error' ? 'text-danger' : 'text-paper-100')}>
-                      {e.stage === 'concept' ? `modeled ${e.name} → tables/${e.name}.md` : e.message}
-                    </span>
-                  </div>
-                ))}
+              {/* live log — terminal */}
+              <div className="overflow-hidden rounded-xl border border-white/10 shadow-[0_12px_36px_rgba(10,14,25,0.42)]">
+                {/* title bar */}
+                <div className="flex items-center gap-2 border-b border-white/[0.07] px-3.5 py-2" style={{ background: 'linear-gradient(180deg,#171d2c,#121724)' }}>
+                  <span className="flex gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: '#ff5f57' }} />
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: '#febc2e' }} />
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: '#28c840' }} />
+                  </span>
+                  <span className="ml-1.5 inline-flex items-center gap-1.5 font-mono text-[10.5px] text-white/45">
+                    <TerminalSquare size={12} /> compile-stream · {ws.name}
+                  </span>
+                  <span className="ml-auto inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
+                    {running ? (
+                      <span className="inline-flex items-center gap-1.5 text-ok"><span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: '#34d399' }} /> live</span>
+                    ) : done ? (
+                      <span className="inline-flex items-center gap-1.5 text-ok"><CheckCircle2 size={11} /> done</span>
+                    ) : error ? (
+                      <span className="text-danger">error</span>
+                    ) : null}
+                  </span>
+                </div>
+                {/* body */}
+                <div ref={logRef} className="h-44 overflow-y-auto px-3.5 py-3 font-mono text-[11.5px] leading-relaxed" style={{ background: 'linear-gradient(180deg,#0e1320,#0b0f18)' }}>
+                  {events.map((e, i) => {
+                    const isConcept = e.stage === 'concept'
+                    return (
+                      <div key={i} className="flex gap-2">
+                        <span className="select-none" style={{ color: 'rgba(124,155,255,0.7)' }}>›</span>
+                        <span className={clsx(e.stage === 'done' ? 'text-ok' : e.stage === 'error' ? 'text-danger' : isConcept ? 'text-white/60' : 'text-white/90')}>
+                          {isConcept ? (
+                            <>modeled <span className="text-white">{e.name}</span> <span className="text-white/30">→ tables/{e.name}.md</span></>
+                          ) : e.message}
+                        </span>
+                      </div>
+                    )
+                  })}
+                  {running && (
+                    <div className="flex gap-2">
+                      <span className="select-none" style={{ color: 'rgba(124,155,255,0.7)' }}>›</span>
+                      <span className="inline-block h-3.5 w-[7px] animate-pulse rounded-[1px]" style={{ background: 'rgba(124,155,255,0.85)' }} />
+                    </div>
+                  )}
+                </div>
               </div>
 
               {error && <div className="rounded-xl border border-danger/30 bg-danger/[0.06] p-3 text-[13px] text-danger">{error}</div>}
@@ -283,7 +318,7 @@ function CompileModal({ ws, sources, onClose }: { ws: any; sources: any[]; onClo
               {done && (
                 <div className="rounded-2xl border border-ok/30 bg-ok/[0.06] p-4">
                   <div className="flex items-center gap-2 text-[14px] font-semibold text-ok"><CheckCircle2 size={18} /> Context Lake ready</div>
-                  <div className="mt-1 text-[12.5px] text-ink-600">{done.concepts} concepts · {done.entities} entities · {done.documents ?? 0} documents · {done.links} links — governed OKF bundle written with index.md + log.md.</div>
+                  <div className="mt-1 text-[12.5px] text-ink-600">{done.concepts} concepts · {done.entities} entities · {done.documents ?? 0} documents · {done.links} links — governed Context Lake written with index.md + log.md.</div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link to="/app/graph" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3.5 py-2 text-[12.5px] font-semibold text-white hover:bg-brand-600"><Network size={14} /> Open Graph Explorer</Link>
                     <Link to="/app/atlas" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-lg border border-ink-900/[0.12] px-3.5 py-2 text-[12.5px] font-semibold text-ink-700 hover:border-ink-900/25"><Boxes size={14} /> Review in Atlas</Link>
