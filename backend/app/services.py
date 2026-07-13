@@ -32,12 +32,12 @@ DEFAULT_PERSONAS = [
 
 def bootstrap_defaults(db: Session) -> models.Workspace:
     """Ensure a default workspace and one user per persona exist."""
-    ws = db.scalar(select(models.Workspace).where(models.Workspace.slug == "hr-finance"))
+    ws = db.scalar(select(models.Workspace).where(models.Workspace.slug == "enterprise-finance-ops"))
     if ws is None:
         ws = models.Workspace(
-            name="HR & Finance",
-            slug="hr-finance",
-            description="MVP workspace — HR primary + light Finance.",
+            name="Enterprise Finance Operations",
+            slug="enterprise-finance-ops",
+            description="Governed context workspace for enterprise finance operations.",
         )
         db.add(ws)
         db.flush()

@@ -48,6 +48,54 @@ const TRUST = [
   { icon: <GitBranch size={15} />, title: 'Developer friendly', sub: 'Git-backed, API-first' },
 ]
 
+// twinkling starfield scattered across the hero (weighted to the sides)
+const SPK: Record<string, string> = { w: 'rgba(255,255,255,0.95)', v: 'rgba(167,139,250,0.92)', p: 'rgba(233,169,212,0.92)' }
+const SPARKLES: { t: string; l: string; s: number; d: number; y: number; c: string }[] = [
+  { t: '6%', l: '10%', s: 3, d: 4.2, y: 0, c: 'v' }, { t: '14%', l: '4%', s: 2, d: 3.6, y: 1.2, c: 'w' },
+  { t: '22%', l: '16%', s: 3.5, d: 5, y: 0.4, c: 'p' }, { t: '31%', l: '7%', s: 2, d: 4, y: 2, c: 'w' },
+  { t: '44%', l: '3%', s: 3, d: 4.6, y: 0.8, c: 'v' }, { t: '58%', l: '9%', s: 2.5, d: 3.8, y: 1.6, c: 'w' },
+  { t: '70%', l: '5%', s: 3, d: 5.2, y: 0.2, c: 'v' }, { t: '82%', l: '14%', s: 2, d: 4, y: 2.4, c: 'w' },
+  { t: '9%', l: '88%', s: 3, d: 4.4, y: 0.6, c: 'p' }, { t: '18%', l: '95%', s: 2.5, d: 3.6, y: 1.8, c: 'w' },
+  { t: '27%', l: '84%', s: 3.5, d: 5, y: 0.3, c: 'v' }, { t: '38%', l: '93%', s: 2, d: 4.2, y: 1.2, c: 'w' },
+  { t: '50%', l: '97%', s: 3, d: 4.8, y: 0.9, c: 'p' }, { t: '62%', l: '90%', s: 2.5, d: 3.8, y: 2, c: 'w' },
+  { t: '74%', l: '95%', s: 3, d: 5.2, y: 0.5, c: 'v' }, { t: '86%', l: '86%', s: 2, d: 4, y: 1.5, c: 'w' },
+  { t: '4%', l: '30%', s: 2, d: 4.4, y: 1, c: 'w' }, { t: '5%', l: '68%', s: 2.5, d: 3.6, y: 2.2, c: 'v' },
+  { t: '49%', l: '46%', s: 2, d: 5, y: 0.7, c: 'w' }, { t: '56%', l: '61%', s: 2.5, d: 4.2, y: 1.4, c: 'w' },
+  { t: '66%', l: '38%', s: 3, d: 4.6, y: 0.3, c: 'v' }, { t: '78%', l: '55%', s: 2, d: 3.8, y: 1.9, c: 'w' },
+  { t: '90%', l: '30%', s: 2.5, d: 5, y: 0.6, c: 'w' }, { t: '88%', l: '66%', s: 3, d: 4.4, y: 1.1, c: 'p' },
+  { t: '34%', l: '76%', s: 2, d: 4, y: 2, c: 'w' }, { t: '20%', l: '72%', s: 2.5, d: 4.8, y: 0.4, c: 'w' },
+  { t: '12%', l: '22%', s: 2.5, d: 4.2, y: 1.7, c: 'w' }, { t: '40%', l: '25%', s: 2, d: 3.6, y: 0.9, c: 'v' },
+]
+function SparkleField() {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {SPARKLES.map((s, i) => (
+        <span key={i} className="absolute animate-twinkle rounded-full"
+          style={{ top: s.t, left: s.l, width: s.s, height: s.s, background: SPK[s.c],
+            boxShadow: `0 0 ${s.s * 2.6}px ${s.s * 0.6}px ${SPK[s.c]}`,
+            animationDuration: `${s.d}s`, animationDelay: `${s.y}s` }} />
+      ))}
+    </div>
+  )
+}
+
+// flowing "silk" curves — a fan of soft bezier streamlines, edge-faded via a CSS mask
+function FlowLines({ className, count = 16, gap = 15, tone = 'rgba(255,255,255,0.65)', width = 1.1, mask }:
+  { className?: string; count?: number; gap?: number; tone?: string; width?: number; mask?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 760 620" fill="none" preserveAspectRatio="xMidYMid slice" aria-hidden="true"
+      style={{ WebkitMaskImage: mask, maskImage: mask }}>
+      {Array.from({ length: count }, (_, i) => {
+        const y = i * gap
+        return (
+          <path key={i} d={`M -100 ${300 + y} C 140 ${110 + y}, 380 ${40 + y}, 800 ${210 + y}`}
+            stroke={tone} strokeWidth={width} strokeLinecap="round" style={{ opacity: 0.28 + (i % 6) * 0.11 }} />
+        )
+      })}
+    </svg>
+  )
+}
+
 // annotation callouts pinned to points along the helix (raw data → agent-ready)
 const CALLOUTS: { top: string; left: string; place: 'l' | 'r' | 't' | 'b'; title: string }[] = [
   { top: '55%', left: '5%', place: 'l', title: 'Raw Enterprise Data' },
@@ -133,27 +181,33 @@ export function Landing() {
 
       {/* ── HERO ── */}
       <section id="platform" className="relative overflow-hidden">
-        {/* immersive lavender backdrop */}
-        <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(180deg,#edeafb 0%,#eef1fd 44%,#f7f5fd 100%)' }} />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-dots bg-grid-fade opacity-[0.28]" />
-        <div className="pointer-events-none absolute -left-24 top-40 h-[520px] w-[520px] rounded-full opacity-70 blur-3xl" style={{ background: 'radial-gradient(circle,#d9d1f6,transparent 66%)' }} />
-        <div className="pointer-events-none absolute -right-24 top-24 h-[560px] w-[560px] rounded-full opacity-70 blur-3xl" style={{ background: 'radial-gradient(circle,#cfe0ff,transparent 66%)' }} />
+        {/* immersive aurora backdrop */}
+        <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(158deg,#efeafc 0%,#eceffe 38%,#f5f2fd 70%,#fcf2fa 100%)' }} />
+        {/* aurora blooms — pink top-right, violet left, blue centre, rose bottom */}
+        <div className="pointer-events-none absolute -right-40 -top-24 h-[680px] w-[680px] rounded-full opacity-80 blur-3xl" style={{ background: 'radial-gradient(circle,#f6cde8 0%,#e9d4f7 42%,transparent 68%)' }} />
+        <div className="pointer-events-none absolute -left-44 top-16 h-[640px] w-[640px] rounded-full opacity-75 blur-3xl" style={{ background: 'radial-gradient(circle,#d6ccf8 0%,#dcd6fb 44%,transparent 68%)' }} />
+        <div className="pointer-events-none absolute right-8 top-56 h-[520px] w-[520px] rounded-full opacity-60 blur-3xl" style={{ background: 'radial-gradient(circle,#cfe0ff,transparent 66%)' }} />
+        <div className="pointer-events-none absolute -left-20 top-[560px] h-[600px] w-[600px] rounded-full opacity-55 blur-3xl" style={{ background: 'radial-gradient(circle,#ecd4f5,transparent 66%)' }} />
+        <div className="pointer-events-none absolute left-1/2 top-[380px] h-[460px] w-[820px] -translate-x-1/2 rounded-full opacity-45 blur-3xl" style={{ background: 'radial-gradient(circle,#d3e6ff,transparent 62%)' }} />
+        <div className="pointer-events-none absolute -bottom-24 right-1/4 h-[420px] w-[560px] rounded-full opacity-45 blur-3xl" style={{ background: 'radial-gradient(circle,#f0d3ef,transparent 66%)' }} />
+        {/* flowing silk curves */}
+        <FlowLines className="pointer-events-none absolute -left-[10%] -top-[12%] h-[860px] w-[940px]"
+          tone="rgba(255,255,255,0.72)" mask="radial-gradient(128% 112% at 22% 26%, #000 32%, transparent 74%)" />
+        <FlowLines className="pointer-events-none absolute right-[-12%] top-[300px] h-[820px] w-[900px] scale-x-[-1]"
+          tone="rgba(176,156,236,0.5)" width={1} mask="radial-gradient(128% 112% at 22% 30%, #000 30%, transparent 72%)" />
+        {/* dotted grid fade at top */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-dots bg-grid-fade opacity-[0.22]" />
+        {/* twinkling starfield */}
+        <SparkleField />
 
         <div className="relative mx-auto max-w-[1440px] px-5 pt-8">
           {/* headline */}
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }} className="mx-auto max-w-4xl text-center">
-            <div className="relative mb-4 inline-block">
-              <span className="pointer-events-none absolute -inset-x-6 -inset-y-3 rounded-full opacity-70 blur-2xl" style={{ background: 'radial-gradient(60% 100% at 50% 50%, rgba(124,92,219,0.22), transparent 72%)' }} />
-              <div className="relative font-serif text-[34px] font-bold tracking-tight sm:text-[44px]">
-                <span className="text-ink-900">Context</span> <span className="text-sheen">Helix</span>
-              </div>
-              <div className="relative mt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.24em] text-ink-400">The Enterprise Context Fabric</div>
-            </div>
-            <h1 className="mx-auto max-w-4xl font-serif text-[46px] font-normal leading-[1.04] tracking-[-0.02em] text-ink-900 sm:text-[64px]">
-              Give your agents an <span className="text-sheen">enterprise brain</span>.
+            <h1 className="mx-auto max-w-4xl font-serif text-[33px] font-normal leading-[1.12] tracking-[-0.02em] text-ink-900 sm:text-[50px]">
+              <span className="text-sheen">Context Helix</span> — The Enterprise Context Fabric Powering <span className="text-sheen">Intelligent Agents</span>.
             </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-[16.5px] leading-relaxed text-ink-500">
-              Context Helix threads scattered enterprise data into one living strand — governed, ontology-grounded context that any AI agent can safely read, with every answer traceable to its source.
+            <p className="mx-auto mt-6 max-w-2xl text-[16.5px] leading-relaxed text-ink-500">
+              It threads scattered enterprise data into one living strand — governed, grounded context that any AI agent can safely read, with every answer traceable to its source.
             </p>
           </motion.div>
 

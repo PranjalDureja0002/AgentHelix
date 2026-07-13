@@ -352,7 +352,7 @@ function PostgresDrawer({ onClose, onConnected }: { onClose: () => void; onConne
             <Field label="Host"><input className={fld} value={form.host} onChange={(e) => set('host', e.target.value)} /></Field>
             <Field label="Port"><input className={fld} type="number" value={form.port} onChange={(e) => set('port', Number(e.target.value))} /></Field>
           </div>
-          <Field label="Database"><input className={fld} placeholder="e.g. cortex_hr" value={form.database} onChange={(e) => set('database', e.target.value)} /></Field>
+          <Field label="Database"><input className={fld} placeholder="e.g. app_production" value={form.database} onChange={(e) => set('database', e.target.value)} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Username"><input className={fld} value={form.username} onChange={(e) => set('username', e.target.value)} /></Field>
             <Field label="Password"><input className={fld} type="password" value={form.password} onChange={(e) => set('password', e.target.value)} /></Field>

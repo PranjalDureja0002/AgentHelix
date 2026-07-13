@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import authoring, models
@@ -37,6 +37,51 @@ def _ledger_dict(r: models.DecisionLedger) -> dict:
     }
 
 
+def _product_info(db: Session, product_ids: set[int]) -> dict[int, dict]:
+    """Map each product_id → its Context Lake name and the data sources feeding it
+    (structured DB sources + document stores), for the activity-log columns."""
+    ids = {i for i in product_ids if i}
+    if not ids:
+        return {}
+    products = {p.id: p for p in db.scalars(
+        select(models.ContextProduct).where(models.ContextProduct.id.in_(ids))).all()}
+    bundle_ids = {p.bundle_id for p in products.values()}
+    bundles = ({b.id: b for b in db.scalars(
+        select(models.Bundle).where(models.Bundle.id.in_(bundle_ids))).all()} if bundle_ids else {})
+    datasources = list(db.scalars(select(models.DataSource)).all())
+    ds_by_id = {d.id: d for d in datasources}
+    cdc_by_bundle: dict[int, list] = {}
+    for st in db.scalars(select(models.CdcState)).all():
+        if st.bundle_id is not None:
+            cdc_by_bundle.setdefault(st.bundle_id, []).append(st)
+    info: dict[int, dict] = {}
+    for pid, p in products.items():
+        b = bundles.get(p.bundle_id)
+        srcs: list[str] = []
+        seen: set[int] = set()
+        feed_ws: set[int] = {b.workspace_id} if (b and b.workspace_id) else set()
+        if b is not None:
+            for st in cdc_by_bundle.get(b.id, []):
+                ds = ds_by_id.get(st.datasource_id)
+                if ds and ds.id not in seen:
+                    seen.add(ds.id)
+                    if ds.workspace_id:
+                        feed_ws.add(ds.workspace_id)
+                    srcs.append(ds.name)
+            docs = db.scalar(select(func.count(models.Concept.id)).where(
+                models.Concept.bundle_id == b.id, models.Concept.type == "Document")) or 0
+            if docs:
+                files = [d for d in datasources
+                         if d.kind == "files" and d.workspace_id in feed_ws and d.id not in seen]
+                for d in files:
+                    seen.add(d.id)
+                    srcs.append(d.name)
+                if not files:
+                    srcs.append("Document store")
+        info[pid] = {"lake": (b.name if b else (p.name if p else None)), "sources": srcs}
+    return info
+
+
 @router.get("/talk/config")
 def talk_config() -> dict:
     from ..llm import available, provider_name
@@ -62,7 +107,14 @@ def ledger(product_id: int | None = None, limit: int = 50,
     q = select(models.DecisionLedger).order_by(models.DecisionLedger.id.desc())
     if product_id:
         q = q.where(models.DecisionLedger.product_id == product_id)
-    return [_ledger_dict(r) for r in db.scalars(q.limit(limit)).all()]
+    rows = db.scalars(q.limit(limit)).all()
+    info = _product_info(db, {r.product_id for r in rows})
+    out = []
+    for r in rows:
+        d = _ledger_dict(r)
+        d.update(info.get(r.product_id) or {"lake": None, "sources": []})
+        out.append(d)
+    return out
 
 
 @router.get("/ledger/{ledger_id}")

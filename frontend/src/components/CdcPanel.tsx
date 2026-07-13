@@ -48,17 +48,6 @@ export function CdcPanel({ ds, onClose }: { ds: any; onClose: () => void }) {
       setEvents((p) => [...p, { stage: 'error', message: String(e?.message ?? e) }])
     } finally { setBusy('') }
   }
-  async function demoChange(mode: string) {
-    setBusy('demo:' + mode)
-    try {
-      const r: any = await apiPost(`/datasources/${ds.id}/cdc/demo-change`, { mode })
-      setEvents((p) => [...p, { stage: 'demo', message: r.description }].slice(-80))
-      await refresh()
-    } catch (e: any) {
-      setEvents((p) => [...p, { stage: 'error', message: String(e?.message ?? e) }])
-    } finally { setBusy('') }
-  }
-
   const compiled = status?.compiled
   const enabled = status?.enabled
   const pending = status?.pending ?? 0
@@ -103,7 +92,7 @@ export function CdcPanel({ ds, onClose }: { ds: any; onClose: () => void }) {
 
             {compiled && !enabled && (
               <div className="space-y-2">
-                <p className="text-[12.5px] text-ink-500">Installs lightweight DB triggers that log every row change to a dedicated change-log table — no Kafka, no pipelines. New/changed rows, and even new tables or columns, are then captured.</p>
+                <p className="text-[12.5px] text-ink-500">Keeps the Context Lake in sync with your source — changed rows, and even new tables or columns, are captured automatically as they happen.</p>
                 <button onClick={enable} disabled={!canRun || busy === 'enable'} className="inline-flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-brand-600 disabled:opacity-40">
                   {busy === 'enable' ? <Loader2 size={15} className="animate-spin" /> : <RadioTower size={15} />} Enable capture
                 </button>
@@ -116,7 +105,7 @@ export function CdcPanel({ ds, onClose }: { ds: any; onClose: () => void }) {
                 <div className="flex items-center justify-between rounded-xl border border-ink-900/[0.08] bg-gradient-to-br from-paper-50 to-white p-3">
                   <div className="min-w-0">
                     <div className="text-[12.5px] font-semibold text-ink-800">Live auto-sync</div>
-                    <div className="text-[11px] text-ink-500">Watch the source's change-log and apply changes automatically — no clicks.</div>
+                    <div className="text-[11px] text-ink-500">Apply changes automatically as they arrive from the source — no clicks.</div>
                   </div>
                   <button role="switch" aria-checked={autoSync} onClick={() => setAutoSync((v) => !v)}
                     className={clsx('relative h-6 w-11 shrink-0 rounded-full transition-colors', autoSync ? 'bg-ok' : 'bg-ink-900/15')}>
@@ -130,20 +119,6 @@ export function CdcPanel({ ds, onClose }: { ds: any; onClose: () => void }) {
                   </div>
                 )}
 
-                {canRun && (
-                  <div className="rounded-xl border border-ink-900/[0.08] bg-paper-50 p-3">
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-400">Simulate a source change (demo shortcut)</div>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {[['salary', 'Give a raise'], ['training', 'Log a training'], ['new_table', 'Add a new table']].map(([mode, label]) => (
-                        <button key={mode} onClick={() => demoChange(mode)} disabled={busy.startsWith('demo')}
-                          className="inline-flex items-center gap-1 rounded-lg border border-ink-900/[0.12] bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-ink-700 hover:border-brand-500/40 disabled:opacity-40">
-                          {busy === 'demo:' + mode ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />} {label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="mt-2 text-[10.5px] text-ink-400">Or edit any row directly in your database — the triggers capture it identically.</div>
-                  </div>
-                )}
                 <div className="flex items-center justify-between">
                   <div className="text-[12.5px] text-ink-600">
                     {total > 0 ? <><b className="text-warn">{total}</b> change{total === 1 ? '' : 's'} captured{schemaChanges > 0 ? ` (incl. ${schemaChanges} schema change${schemaChanges === 1 ? '' : 's'})` : ''}{autoSync ? ' — applying…' : ' — sync to update the Context Lake.'}</> : 'Context Lake is current. Change a row or add a table in your source to see it captured.'}

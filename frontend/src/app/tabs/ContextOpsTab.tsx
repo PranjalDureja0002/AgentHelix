@@ -196,7 +196,7 @@ export function ContextOpsTab() {
       <TabHeader
         eyebrow="Context Pulse"
         title={<>Keep the lake <span className="text-sheen">alive</span></>}
-        sub="One hub for every dynamic change. Enable Change Data Capture so structured database edits flow in automatically, and let policy-document updates be diffed and merged — approved by voice or text. Every change is versioned, linked, and logged."
+        sub="One hub for every change to your context. As your sources evolve, updates are captured, reviewed, and merged — approved by voice or text — keeping the Context Lake current. Every change is versioned, linked, and logged."
         right={<Badge tone="human"><Waypoints size={13} /> live sync · speech-assisted</Badge>}
       />
 
@@ -446,7 +446,7 @@ function CdcSourceCard({ ds, onManage }: { ds: any; onManage: () => void }) {
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
         <span className="text-[12px] text-ink-500">
-          {enabled ? (pending > 0 ? <><b className="text-warn">{pending}</b> pending change{pending === 1 ? '' : 's'}</> : 'lake is current') : compiled ? 'ready to enable' : 'compile it into a lake first'}
+          {enabled ? (pending > 0 ? <><b className="text-warn">{pending}</b> pending change{pending === 1 ? '' : 's'}</> : 'lake is current') : compiled ? 'ready to enable' : ''}
         </span>
         <button onClick={onManage} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-violet/30 bg-violet/[0.06] px-3 py-1.5 text-[12px] font-semibold text-violet hover:bg-violet/10">
           <RadioTower size={13} /> Manage capture

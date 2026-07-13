@@ -81,7 +81,7 @@ export function GraphExplorerTab() {
     <div className="space-y-5">
       <TabHeader
         eyebrow="Context Graph"
-        title="The knowledge graph"
+        title="The Context Graph"
         sub="Concepts are nodes; context links are edges. Click a legend type to isolate it (others dim); double-click a node to focus its neighborhood. Scroll to zoom, drag to pan."
         right={
           <div className="flex items-center gap-2">

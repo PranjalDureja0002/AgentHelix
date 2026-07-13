@@ -62,7 +62,7 @@ export function ProjectsTab() {
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
             <div className="rounded-2xl border border-ink-900/[0.08] bg-white p-5 shadow-card-soft">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Project name — e.g. HR Workforce Intelligence"
+                <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Project name — e.g. Procure-to-Pay"
                   className="rounded-lg border border-ink-900/[0.12] bg-paper-50 px-3 py-2.5 text-[13.5px] focus:border-brand-500/50 focus:bg-white focus:outline-none" />
                 <input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Description (optional)"
                   className="rounded-lg border border-ink-900/[0.12] bg-paper-50 px-3 py-2.5 text-[13.5px] focus:border-brand-500/50 focus:bg-white focus:outline-none" />

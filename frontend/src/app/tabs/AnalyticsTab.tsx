@@ -95,6 +95,7 @@ export function AnalyticsTab() {
 
 /* ─────────────────────────── PLATFORM VIEW ─────────────────────────── */
 function PlatformView({ platform: p, lakes, users, answers, onOpenLake }: { platform: any; lakes: any[]; users: any[]; answers: any[]; onOpenLake: (id: number) => void }) {
+  const me = useSession((s) => s.persona.email)
   const trend = useMemo(() => dailyCounts(answers), [answers])
   const kinds = Object.entries(p.datasources_by_kind || {})
   const avgIntegrity = lakes.length ? Math.round((lakes.reduce((s, l) => s + (l.link_health || 0), 0) / lakes.length) * 10) / 10 : 0
@@ -175,7 +176,7 @@ function PlatformView({ platform: p, lakes, users, answers, onOpenLake }: { plat
               return (
                 <div key={u.email} className="flex items-center gap-3">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold uppercase text-white" style={{ background: tone }}>{u.name?.[0] ?? '?'}</span>
-                  <div className="w-32 shrink-0"><div className="truncate text-[12.5px] font-medium text-ink-800">{u.name}</div><div className="text-[10px] uppercase tracking-wide" style={{ color: tone }}>{u.role}</div></div>
+                  <div className="w-40 shrink-0 truncate text-[12.5px] font-medium text-ink-800">{u.name}{u.email === me && <span className="font-normal text-ink-400"> (Me)</span>}</div>
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-paper-100"><div className="h-full rounded-full" style={{ width: `${(u.answers / max) * 100}%`, background: tone }} /></div>
                   <span className="w-16 text-right text-[11.5px] tabular-nums text-ink-500">{u.answers} ans</span>
                 </div>
@@ -227,25 +228,23 @@ function LakeView({ lake: l, onBack }: { lake: any; onBack: () => void }) {
 
   return (
     <>
-      <div className="relative overflow-hidden rounded-2xl border border-ink-900/[0.07] bg-white p-5 shadow-card-soft">
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ background: 'linear-gradient(180deg,#2f6dff,#7c5cdb)' }} />
-        <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full blur-3xl opacity-50" style={{ background: 'radial-gradient(circle,#c7d9ff,transparent 65%)' }} />
-        <div className="relative flex flex-wrap items-center gap-4">
-          <button onClick={onBack} className="inline-flex items-center gap-1.5 rounded-lg border border-ink-900/[0.12] bg-white px-2.5 py-1.5 text-[12px] font-semibold text-ink-600 transition-colors hover:border-brand-500/40 hover:text-brand-600"><ArrowLeft size={14} /> Platform</button>
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-glow" style={{ background: 'linear-gradient(135deg,#2f6dff,#7c5cdb)' }}><Boxes size={22} /></span>
+      <div className="rounded-xl border border-ink-900/[0.08] bg-white px-5 py-4 shadow-card-soft">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <button onClick={onBack} className="inline-flex items-center gap-1.5 rounded-lg border border-ink-900/[0.1] bg-white px-2.5 py-1.5 text-[12px] font-medium text-ink-500 transition-colors hover:border-ink-900/25 hover:text-ink-800"><ArrowLeft size={14} /> Platform</button>
+          <div className="hidden h-8 w-px bg-ink-900/[0.08] sm:block" />
           <div className="min-w-0">
-            <h2 className="font-serif text-[23px] font-semibold leading-tight tracking-tight text-ink-900">{l.name}</h2>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-ink-400">
-              <span className="inline-flex items-center gap-1 font-medium text-ink-500"><Layers size={12} /> Context Lake</span>
+            <h2 className="font-serif text-[22px] font-semibold leading-tight tracking-tight text-ink-900">{l.name}</h2>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-400">
+              <span className="font-medium text-ink-500">Context Lake</span>
               {wsLabel && <span>· {wsLabel}</span>}
               {g?.slug && <span className="font-mono text-[10.5px]">· {g.slug}</span>}
               {l.last_updated && <span>· updated {new Date(l.last_updated).toLocaleDateString()}</span>}
             </div>
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {g?.version && <Badge tone="#2f6dff">v{g.version}</Badge>}
-            <Badge tone={STATUS_COLOR[g?.status] || '#697079'}>{g?.status ?? 'draft'}</Badge>
-            {g?.shared && <Badge tone="#1aa251"><span className="h-1.5 w-1.5 rounded-full bg-ok" /> shared · live</Badge>}
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            {g?.version && <Badge>v{g.version}</Badge>}
+            {g?.status && <Badge tone={STATUS_COLOR[g.status] || '#697079'}>{g.status}</Badge>}
+            {g?.shared && <Badge tone="#1a8a4f">Live</Badge>}
           </div>
         </div>
       </div>
@@ -256,18 +255,17 @@ function LakeView({ lake: l, onBack }: { lake: any; onBack: () => void }) {
 
       {/* sources · CDC · accuracy */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <Panel title="Sources" icon={<Database size={15} />} accent="#0d9488" right={<span className="font-display text-[18px] font-bold text-ink-900">{l.sources.length}</span>}>
+        <Panel title="Sources" icon={<Database size={15} />} accent="#0d9488" right={<span className="rounded-md bg-ink-900/[0.04] px-2 py-0.5 text-[11px] font-medium text-ink-500">{l.sources.length}</span>}>
           {l.sources.length === 0 ? <div className="text-[12px] text-ink-400">No source linked.</div> : (
             <div className="space-y-2">
               {l.sources.map((s: any, i: number) => {
                 const isDoc = s.kind === 'files'
-                const c = isDoc ? '#0d9488' : '#2f6dff'
                 return (
-                  <div key={s.id ?? `syn-${i}`} className="flex items-center gap-3 rounded-xl border border-ink-900/[0.06] bg-paper-50 px-3 py-2.5 transition-colors hover:bg-white">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: `${c}14`, color: c }}>{isDoc ? <FileText size={15} /> : <Database size={15} />}</span>
+                  <div key={s.id ?? `syn-${i}`} className="flex items-center gap-3 rounded-lg border border-ink-900/[0.06] bg-paper-50 px-3 py-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ink-900/[0.05] text-ink-500">{isDoc ? <FileText size={15} /> : <Database size={15} />}</span>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12.5px] font-semibold text-ink-800">{s.name}</div>
-                      <div className="text-[10px] uppercase tracking-wide text-ink-400">{isDoc ? 'document store' : s.kind}</div>
+                      <div className="truncate text-[12.5px] font-medium text-ink-800">{s.name}</div>
+                      <div className="text-[10px] uppercase tracking-[0.08em] text-ink-400">{isDoc ? 'document store' : s.kind}</div>
                     </div>
                     <span className="shrink-0 text-[11px] font-medium text-ink-500">{isDoc ? `${s.documents ?? 0} docs` : `${s.tables ?? 0} tables`}</span>
                   </div>
@@ -279,12 +277,12 @@ function LakeView({ lake: l, onBack }: { lake: any; onBack: () => void }) {
         </Panel>
 
         <Panel title="Change data capture" icon={<Radio size={15} />} accent="#2f6dff">
-          <span className={clsx('inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold', l.cdc.enabled ? 'bg-ok/10 text-ok' : 'bg-ink-900/[0.05] text-ink-500')}>
-            <span className={clsx('h-1.5 w-1.5 rounded-full', l.cdc.enabled && 'animate-pulse')} style={{ background: l.cdc.enabled ? '#1aa251' : '#98a0ad' }} />{l.cdc.enabled ? 'Capturing' : 'Off'}
+          <span className={clsx('inline-flex w-fit items-center rounded-md border px-2.5 py-1 text-[11px] font-medium', l.cdc.enabled ? 'border-ok/25 text-ok' : 'border-ink-900/[0.1] text-ink-500')}>
+            {l.cdc.enabled ? 'Capturing' : 'Off'}
           </span>
-          <div className="mt-4 flex items-end gap-2">
-            <span className="font-display text-[36px] font-bold leading-none text-ink-900">{(l.cdc.changes ?? 0).toLocaleString()}</span>
-            <span className="mb-1 text-[11.5px] text-ink-500">changes to date</span>
+          <div className="mt-4 flex items-baseline gap-2">
+            <span className="font-display text-[30px] font-semibold leading-none tabular-nums text-ink-900">{(l.cdc.changes ?? 0).toLocaleString()}</span>
+            <span className="text-[11.5px] text-ink-400">changes to date</span>
           </div>
           <div className="mt-auto border-t border-ink-900/[0.06] pt-3 text-[10.5px] text-ink-400">Last sync · {l.cdc.last_sync ? new Date(l.cdc.last_sync).toLocaleString() : 'never'}</div>
         </Panel>
@@ -292,19 +290,15 @@ function LakeView({ lake: l, onBack }: { lake: any; onBack: () => void }) {
         <Panel title="Golden evaluation" icon={<Target size={15} />} accent="#1aa251">
           {goldenPct != null ? (
             <>
-              <div className="flex items-end gap-2">
-                <span className="font-display text-[36px] font-bold leading-none" style={{ color: goldenPct >= 80 ? '#1aa251' : '#c77b08' }}>{goldenPct}%</span>
-                <span className="mb-1 text-[11.5px] text-ink-500">tests pass</span>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-[30px] font-semibold leading-none tabular-nums" style={{ color: goldenPct >= 80 ? '#1a8a4f' : '#c77b08' }}>{goldenPct}%</span>
+                <span className="text-[11.5px] text-ink-400">tests pass</span>
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-1">
-                {Array.from({ length: g.golden_total }).map((_: unknown, i: number) => (
-                  <span key={i} className="h-2 w-5 rounded-full" style={{ background: i < g.golden_pass ? '#1aa251' : 'rgba(226,59,59,0.22)' }} />
-                ))}
-              </div>
+              <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink-900/[0.06]"><div className="h-full rounded-full" style={{ width: `${goldenPct}%`, background: goldenPct >= 80 ? '#1a8a4f' : '#c77b08' }} /></div>
               <div className="mt-2 text-[11px] text-ink-400">{g.golden_pass}/{g.golden_total} passing{g.golden_score != null ? ` · ${Math.round(g.golden_score * 100)}% avg score` : ''}</div>
             </>
           ) : <div className="text-[12px] text-ink-400">No golden tests run yet.</div>}
-          <div className="mt-auto flex items-center justify-between border-t border-ink-900/[0.06] pt-3 text-[12px] text-ink-600">Avg answer confidence <b className="text-ink-900">{l.avg_confidence != null ? `${l.avg_confidence}%` : '—'}</b></div>
+          <div className="mt-auto flex items-center justify-between border-t border-ink-900/[0.06] pt-3 text-[11.5px] text-ink-500">Avg answer confidence <span className="font-semibold text-ink-800">{l.avg_confidence != null ? `${l.avg_confidence}%` : '—'}</span></div>
         </Panel>
       </div>
 
@@ -330,8 +324,8 @@ function LakeView({ lake: l, onBack }: { lake: any; onBack: () => void }) {
               const pct = answers.length ? Math.round((n / answers.length) * 100) : 0
               return (
                 <div key={k}>
-                  <div className="mb-1 flex items-center justify-between text-[12px]"><span className="inline-flex items-center gap-1.5 font-medium text-ink-700"><span className="h-2 w-2 rounded-full" style={{ background: tone }} />{k.replace(/_/g, ' ')}</span><span className="tabular-nums text-ink-400">{n} · {pct}%</span></div>
-                  <div className="h-2 overflow-hidden rounded-full bg-paper-100"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: tone }} /></div>
+                  <div className="mb-1.5 flex items-center justify-between text-[12px]"><span className="font-medium capitalize text-ink-700">{k.replace(/_/g, ' ')}</span><span className="tabular-nums text-ink-400">{n} · {pct}%</span></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-ink-900/[0.06]"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: tone }} /></div>
                 </div>
               )
             })}
@@ -391,25 +385,19 @@ function UserView({ user: u, answers, onBack }: { user: any; answers: any[]; onB
 /* ─────────────────────────── shared bits ─────────────────────────── */
 function KpiCard({ icon, value, label, tone, hint, pct, spark, sub, onClick }: { icon: any; value: any; label: string; tone: string; hint?: string; pct?: number; spark?: number[]; sub?: string; onClick?: () => void }) {
   return (
-    <div onClick={onClick} className={clsx('group relative flex h-full flex-col overflow-hidden rounded-2xl border border-ink-900/[0.07] bg-white p-4 shadow-card-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-ink-900/[0.12] hover:shadow-card-hover', onClick && 'cursor-pointer')}>
-      <div className="pointer-events-none absolute -right-8 -top-8 h-20 w-20 rounded-full blur-2xl opacity-70 transition-opacity duration-300 group-hover:opacity-100" style={{ background: `${tone}26` }} />
-      <div className="relative flex items-start justify-between gap-2">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-glow" style={{ background: `linear-gradient(135deg,${tone},${tone}bb)` }}>{icon}</span>
-        {hint && <span className="mt-0.5 rounded-full bg-ink-900/[0.05] px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-ink-500">{hint}</span>}
+    <div onClick={onClick} className={clsx('group flex h-full flex-col rounded-xl border border-ink-900/[0.08] bg-white p-5 shadow-card-soft transition-colors', onClick ? 'cursor-pointer hover:border-brand-500/30' : 'hover:border-ink-900/[0.14]')}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.13em] text-ink-400">{label}</span>
+        <span className="shrink-0 opacity-80 [&>svg]:h-[15px] [&>svg]:w-[15px]" style={{ color: tone }}>{icon}</span>
       </div>
-      <div className="relative mt-3 font-display text-[26px] font-bold leading-none tracking-tight tabular-nums text-ink-900">{value}</div>
-      <div className="relative mt-1 text-[11.5px] font-medium text-ink-500">{label}</div>
-      <div className="relative mt-auto pt-3">
-        {pct != null ? (
-          <>
-            <div className="h-1.5 overflow-hidden rounded-full bg-paper-100"><div className="h-full rounded-full transition-all duration-700" style={{ width: `${Math.min(100, pct)}%`, background: `linear-gradient(90deg,${tone},${tone}bb)` }} /></div>
-            {sub && <div className="mt-1.5 text-[10px] text-ink-400">{sub}</div>}
-          </>
-        ) : spark && spark.some((v) => v > 0) ? (
-          <div className="-mb-1"><Sparkline data={spark} width={170} height={30} color={tone} className="w-full" /></div>
-        ) : sub ? (
-          <div className="flex items-center gap-1.5 text-[10px] text-ink-400"><span className="h-1 w-1 rounded-full" style={{ background: tone }} />{sub}</div>
-        ) : null}
+      <div className="mt-3.5 flex items-baseline gap-1.5">
+        <span className="font-display text-[26px] font-semibold leading-none tabular-nums text-ink-900">{value}</span>
+        {hint && <span className="text-[11px] font-medium text-ink-400">{hint}</span>}
+      </div>
+      <div className="mt-auto pt-3.5">
+        {pct != null && <div className="h-1 overflow-hidden rounded-full bg-ink-900/[0.06]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: tone }} /></div>}
+        {spark && spark.some((v) => v > 0) && <div className="-mb-1"><Sparkline data={spark} width={170} height={26} color={tone} className="w-full" /></div>}
+        {sub && <div className={clsx('text-[10.5px] text-ink-400', pct != null && 'mt-2')}>{sub}</div>}
       </div>
     </div>
   )
@@ -417,31 +405,31 @@ function KpiCard({ icon, value, label, tone, hint, pct, spark, sub, onClick }: {
 
 function MiniStat({ icon, label, value, tone, pct, note }: { icon: any; label: string; value: any; tone: string; pct?: number; note?: string }) {
   return (
-    <div className="rounded-2xl border border-ink-900/[0.07] bg-white p-4 shadow-card-soft">
-      <div className="flex items-center justify-between">
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: `${tone}14`, color: tone }}>{icon}</span>
-        <span className="font-display text-[24px] font-bold tabular-nums" style={{ color: tone }}>{value}</span>
+    <div className="rounded-xl border border-ink-900/[0.08] bg-white p-5 shadow-card-soft">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.13em] text-ink-400">{label}</span>
+        <span className="opacity-80 [&>svg]:h-[15px] [&>svg]:w-[15px]" style={{ color: tone }}>{icon}</span>
       </div>
-      <div className="mt-2 text-[12.5px] font-medium text-ink-700">{label}</div>
-      {note && <div className="text-[10.5px] text-ink-400">{note}</div>}
-      {pct != null && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-paper-100"><div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: tone }} /></div>}
+      <div className="mt-3 font-display text-[23px] font-semibold tabular-nums text-ink-900">{value}</div>
+      {note && <div className="mt-0.5 text-[10.5px] text-ink-400">{note}</div>}
+      {pct != null && <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink-900/[0.06]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: tone }} /></div>}
     </div>
   )
 }
 
-function Badge({ children, tone }: { children: any; tone: string }) {
-  return <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold" style={{ background: `${tone}16`, color: tone }}>{children}</span>
+function Badge({ children, tone }: { children: any; tone?: string }) {
+  return <span className="inline-flex items-center rounded-md border px-2 py-0.5 text-[10.5px] font-medium capitalize"
+    style={tone ? { borderColor: `${tone}55`, color: tone, background: `${tone}0d` } : { borderColor: 'rgba(20,23,28,0.12)', color: '#5a6675' }}>{children}</span>
 }
 
 function Panel({ title, icon, right, children, accent }: { title: string; icon: any; right?: any; children: any; accent?: string }) {
   return (
-    <div className="relative flex h-full flex-col overflow-hidden rounded-2xl border border-ink-900/[0.07] bg-white p-5 shadow-card-soft">
-      {accent && <div className="pointer-events-none absolute -right-12 -top-14 h-36 w-36 rounded-full blur-3xl opacity-60" style={{ background: `${accent}1f` }} />}
-      <div className="relative mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-900"><span style={{ color: accent || '#2f6dff' }}>{icon}</span>{title}</div>
+    <div className="flex h-full flex-col rounded-xl border border-ink-900/[0.08] bg-white p-5 shadow-card-soft">
+      <div className="mb-4 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-[12.5px] font-semibold text-ink-700"><span className="opacity-70" style={{ color: accent || '#697079' }}>{icon}</span>{title}</div>
         {right}
       </div>
-      <div className="relative flex flex-1 flex-col">{children}</div>
+      <div className="flex flex-1 flex-col">{children}</div>
     </div>
   )
 }
@@ -457,8 +445,8 @@ function Breakdown({ title, icon, data, colorMap, total }: { title: string; icon
           const pct = total ? Math.round((n / total) * 100) : 0
           return (
             <div key={k}>
-              <div className="mb-1 flex items-center justify-between text-[12px]"><span className="inline-flex items-center gap-1.5 font-medium text-ink-700"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: tone }} />{k}</span><span className="tabular-nums text-ink-400">{n} · {pct}%</span></div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-paper-100"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: `linear-gradient(90deg,${tone},${tone}bb)` }} /></div>
+              <div className="mb-1.5 flex items-center justify-between text-[12px]"><span className="font-medium text-ink-700">{k}</span><span className="tabular-nums text-ink-400">{n} · {pct}%</span></div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-ink-900/[0.06]"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: tone }} /></div>
             </div>
           )
         })}

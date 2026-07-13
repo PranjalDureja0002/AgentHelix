@@ -16,6 +16,9 @@ const OUTCOME_TONE: Record<string, Tone> = {
   no_match: 'muted',
 }
 
+const fmtTime = (iso?: string) =>
+  iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
+
 export function LedgerTab() {
   const persona = useSession((s) => s.persona)
   const ledger = useAsync<any[]>(() => apiGet('/ledger?limit=100'), [persona.email])
@@ -27,7 +30,7 @@ export function LedgerTab() {
       <TabHeader
         eyebrow="Decision Ledger"
         title="Every answer, accountable"
-        sub="An immutable record of each Talk-to-Data answer — the question, the evidence, the governed SQL, the confidence, and the outcome. Regulator-ready by design."
+        sub="An immutable activity log of every governed answer — who asked, when, which Context Lake and data sources were used, the governed SQL, and the outcome. Enterprise observability, regulator-ready by design."
       />
 
       {ledger.error ? (
@@ -42,10 +45,10 @@ export function LedgerTab() {
               className="border-b border-ink-900/[0.06]"
             />
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-[12.5px]">
+              <table className="w-full min-w-[880px] text-[12.5px]">
                 <thead className="bg-paper-50 text-ink-500">
                   <tr>
-                    {['#', 'Consumer', 'Question', 'Outcome', 'Conf', ''].map((h) => (
+                    {['#', 'Time', 'User', 'Question', 'Context Lake', 'Data Sources', 'Outcome', ''].map((h) => (
                       <th key={h} className="px-4 py-2.5 text-left font-mono text-[10px] uppercase tracking-wider">
                         {h}
                       </th>
@@ -61,22 +64,30 @@ export function LedgerTab() {
                         className="cursor-pointer border-t border-ink-900/[0.05] hover:bg-paper-50"
                       >
                         <td className="px-4 py-2.5 font-mono text-ink-400">{e.id}</td>
-                        <td className="px-4 py-2.5 text-ink-600">{(e.consumer ?? '').split('@')[0]}</td>
-                        <td className="max-w-[280px] truncate px-4 py-2.5 text-ink-800">{e.question}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-ink-500">{fmtTime(e.created_at)}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-ink-600">{(e.consumer ?? '').split('@')[0]}</td>
+                        <td className="max-w-[260px] truncate px-4 py-2.5 text-ink-800">{e.question}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-ink-600">{e.lake ?? '—'}</td>
+                        <td className="px-4 py-2.5">
+                          {(e.sources ?? []).length ? (
+                            <span className="flex flex-wrap gap-1">
+                              {(e.sources ?? []).map((s: string) => (
+                                <span key={s} className="whitespace-nowrap rounded bg-ink-900/[0.05] px-1.5 py-0.5 text-[10.5px] text-ink-500">{s}</span>
+                              ))}
+                            </span>
+                          ) : <span className="text-ink-300">—</span>}
+                        </td>
                         <td className="px-4 py-2.5">
                           <Badge tone={OUTCOME_TONE[e.outcome] ?? 'muted'}>
                             {e.blocked_by_shield && <ShieldAlert size={11} />}
                             {e.outcome}
                           </Badge>
                         </td>
-                        <td className="px-4 py-2.5 tabular-nums text-ink-500">
-                          {Math.round((e.confidence ?? 0) * 100)}%
-                        </td>
                         <td className="px-4 py-2.5 text-right text-ink-300">{open === e.id ? '−' : '+'}</td>
                       </tr>
                       {open === e.id && (
                         <tr key={`${e.id}-d`} className="border-t border-ink-900/[0.05] bg-paper-50/60">
-                          <td colSpan={6} className="px-4 py-3">
+                          <td colSpan={8} className="px-4 py-3">
                             <div className="space-y-2 text-[12.5px]">
                               <p className="text-ink-800">{e.answer}</p>
                               {e.generated_sql && (

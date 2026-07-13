@@ -148,6 +148,10 @@ export default {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
         },
+        twinkle: {
+          '0%,100%': { opacity: '0.12', transform: 'scale(0.7)' },
+          '50%': { opacity: '0.9', transform: 'scale(1.15)' },
+        },
       },
       animation: {
         'pulse-ring': 'pulse-ring 1.8s cubic-bezier(0.4,0,0.6,1) infinite',
@@ -159,6 +163,7 @@ export default {
         marquee: 'marquee 40s linear infinite',
         shimmer: 'shimmer 1.6s ease-in-out infinite',
         'fade-in': 'fade-in 0.4s ease-out both',
+        twinkle: 'twinkle 4s ease-in-out infinite',
       },
     },
   },
