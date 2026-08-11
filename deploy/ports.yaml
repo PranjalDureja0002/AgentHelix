@@ -1,0 +1,71 @@
+# Port registry — the single source of truth, CI-gated.
+#
+# Bands are reserved per product. A collision discovered late is a demo failure,
+# so this file is the gate rather than prose. Every service below is verified
+# three ways where it already exists: the container's declared port, the start
+# command, and the `port` default in app config.
+#
+# Rule, from infra_decisions.md §8: a service that moves folder KEEPS its port,
+# its image name, its address and its API key. Moving a folder is a change to
+# how code is filed; renumbering a live service is a change to how it is
+# deployed, and carries real risk for no benefit.
+
+bands:
+  agentcore:        { from: 7860, to: 7860 }
+  platform_services:{ from: 8001, to: 8002 }   # moved from agentcore/src/services
+  agentcore_services:{ from: 8003, to: 8006 }
+  control_plane:    { from: 8007, to: 8007 }
+  helix:            { from: 8100, to: 8104 }
+  mocks:            { from: 8107, to: 8107 }
+  # Demo SOURCE systems. Deliberately a separate band from `mocks`: a mock
+  # stands in for a platform service we have not built, whereas these are
+  # third-party systems the platform CONNECTS to. Confusing the two would
+  # eventually let a connector point at a mock and look like it worked.
+  demo_sources:     { from: 8200, to: 8209 }
+  frontends:        { from: 3000, to: 3200 }
+
+services:
+  # ---- AgentCore (product A) — not built here, listed so the band is reserved
+  agentcore-backend:   { port: 7860, owner: agentcore, present_in_this_repo: false }
+  pinecone-service:    { port: 8003, owner: agentcore, present_in_this_repo: false }
+  graph-rag-service:   { port: 8004, owner: agentcore, present_in_this_repo: false }
+  guardrails-service:  { port: 8005, owner: agentcore, present_in_this_repo: false }
+  region-gateway:      { port: 8006, owner: agentcore, present_in_this_repo: false }
+
+  # ---- Platform (the shared spine) — not built here
+  model-service:       { port: 8001, owner: platform, present_in_this_repo: false }
+  mcp-service:         { port: 8002, owner: platform, present_in_this_repo: false }
+  control-plane:       { port: 8007, owner: platform, present_in_this_repo: false }
+  platform-mock:       { port: 8107, owner: platform, present_in_this_repo: true,
+                         note: "local /platform/v1 stub; pcp-client points here until :8007 exists" }
+
+  # ---- Helix (product B) — the five units built in this repo
+  helix-core:          { port: 8100, owner: helix, present_in_this_repo: true,
+                         note: "graph · okf · attest · retrieval · atlas · autopilot · connect · pulse · learn" }
+  helix-gateway:       { port: 8101, owner: helix, present_in_this_repo: true,
+                         note: "public door — Mode 1 ask, Mode 2 primitives, MCP, PEP" }
+  helix-workers:       { port: 8102, owner: helix, present_in_this_repo: true,
+                         health_only: true,
+                         note: "no BUSINESS endpoint is not the same as no socket; ACA needs a liveness probe" }
+  helix-sandbox:       { port: 8103, owner: helix, present_in_this_repo: true,
+                         health_only: true,
+                         note: "the attester — no platform credentials, no egress, hard timeout" }
+  helix-copilot:       { port: 8104, owner: helix, present_in_this_repo: true,
+                         note: "reference Mode-2 consumer" }
+  helix-frontend:      { port: 3200, owner: helix, present_in_this_repo: true }
+
+  # ---- Demo source systems (Fortis Patients-360)
+  #
+  # These are NOT part of the product. They are the enterprise systems the
+  # demo reads FROM, standing in for a hospital's real estate without needing
+  # Docker or a paid licence. The relational three live on Neon as separate
+  # databases and therefore hold no port.
+  fortis-fhir:         { port: 8200, owner: demo, present_in_this_repo: true,
+                         note: "FHIR R4 over the Fortis fixture — a 4th identifier for the same patients" }
+
+  # ---- Local dev infrastructure
+  valkey:              { port: 6379, owner: shared, present_in_this_repo: true }
+  minio:               { port: 9000, owner: shared, present_in_this_repo: true }
+  minio-console:       { port: 9001, owner: shared, present_in_this_repo: true }
+  gitea:               { port: 3300, owner: shared, present_in_this_repo: true,
+                         note: "per-lake context git; a build not a buy" }

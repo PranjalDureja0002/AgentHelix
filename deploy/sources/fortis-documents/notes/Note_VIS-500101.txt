@@ -1,0 +1,10 @@
+FORTIS HOSP-01 — CLINICAL NOTE
+Visit      : VIS-500101
+Patient    : Rahul Sharma (MRN-2019-000145)
+Date       : 03 February 2026
+Consultant : Dr Sanjay Bose, Neurology
+Department : Neurology
+
+Impression : Persistent headache, investigation advised (R51)
+
+Plan: as per departmental protocol. Review as scheduled.

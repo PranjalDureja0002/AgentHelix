@@ -1,0 +1,15 @@
+FORTIS HOSP-01 — CLINICAL NOTE
+Visit      : VIS-500290
+Patient    : Vikram Nair (MRN-2020-000318)
+Date       : 08 March 2026
+Consultant : Dr Meera Kapoor, Cardiology
+Department : Cardiology
+
+Impression : Heart failure, unspecified (I50.9)
+
+Investigations:
+  - NT-proBNP: 1840.0 pg/mL (ref <125)  *ABNORMAL*
+
+Admitted for 5 days.
+
+Plan: as per departmental protocol. Review as scheduled.

@@ -1,0 +1,2193 @@
+{
+ "core_flow": [
+  {
+   "step": 1,
+   "name": "Public landing (unauthenticated marketing face)",
+   "route": "#/ (public shell, no app chrome)",
+   "screen": "PwC-branded product landing: hero, the three claims (read in place / meaning is governed / every answer ledgered), Sign in CTA",
+   "api_calls": [
+    "GET /helix/api/v1/health (to render 'platform reachable' state only)"
+   ],
+   "hitl_gate": null,
+   "notes": "Renders with zero authenticated data. Must never call an endpoint requiring X-Helix-Org. Uses assets already present in src/assets/pwc-full/."
+  },
+  {
+   "step": 2,
+   "name": "Sign in / SSO",
+   "route": "#/signin",
+   "screen": "Sign-in with SSO button + dev identity chooser (behind app_env=dev), step-up MFA stub",
+   "api_calls": [
+    "POST /helix/api/v1/auth/signin {email,password|idp_assertion} -> {session_token, user, org_id, role, scope_paths}",
+    "GET /helix/api/v1/me",
+    "GET /helix/api/v1/me/capabilities"
+   ],
+   "hitl_gate": null,
+   "notes": "Replaces the localStorage persona switcher as the SOURCE of identity. The persona switcher survives only as a dev-only affordance that re-issues a real session token. Post-signin routing is per-persona: creator -> #/lakes, reviewer -> #/work, admin -> #/dashboard, consumer -> #/copilot."
+  },
+  {
+   "step": 3,
+   "name": "First-run console (empty tenancy)",
+   "route": "#/dashboard/first-run",
+   "screen": "Five-step checklist: connect a structured source -> connect documents -> build a lake -> compose meaning -> make a Dev product",
+   "api_calls": [
+    "GET /helix/api/v1/onboarding/checklist -> per-step {done, count, cta_route}"
+   ],
+   "hitl_gate": null,
+   "notes": "Also serves as the Command Center empty state. Every step CTA deep-links into the next wizard. Step completion is DERIVED from real row counts (connections, lakes, concepts, products), never stored flags."
+  },
+  {
+   "step": 4,
+   "name": "Browse the connector catalogue",
+   "route": "#/catalogue/connectors",
+   "screen": "Connector cards with honest capability + freshness tier, package-type filter chips",
+   "api_calls": [
+    "GET /helix/api/v1/connectors -> [{kind, name, version, capabilities, auth_methods, freshness_label}]"
+   ],
+   "hitl_gate": null,
+   "notes": "Served from the in-process connector registry (BE-01), not a hardcoded frontend list. Ships postgres, mysql, generic-sqlalchemy, filesystem-upload, sharepoint-stub."
+  },
+  {
+   "step": 5,
+   "name": "Connect a structured SQL source",
+   "route": "#/catalogue/connections/new?kind=postgres",
+   "screen": "Six-step wizard: source type -> auth method -> credentials -> test -> data scope -> usage scoping across lakes",
+   "api_calls": [
+    "POST /helix/api/v1/connections {workspace_id,key,name,connector_kind,auth_method,config} -> status=draft",
+    "POST /helix/api/v1/connections/{id}:test -> TestResult{ok, latency_ms, read_only_verified, failure_class, grant_script}",
+    "POST /helix/api/v1/connections/{id}:discover -> DiscoveredObject[] persisted, suggested_sensitivity per column",
+    "PATCH /helix/api/v1/connections/{id} {usage_scopes:[lake_id|scope_path], max_bytes_scanned_per_run}",
+    "POST /helix/api/v1/connections/{id}:activate"
+   ],
+   "hitl_gate": "WIZARD-BLOCKING: Test Authentication must return ok=true AND read_only_verified=true before Next enables. A failed test routes to #/catalogue/connections/{id}/test/{testId} with a classified failure and a copy-ready least-privilege GRANT script, not a red toast. Activation opens an approval when workspace policy requires it (status=pending_approval).",
+   "notes": "Credentials go to app/connect/credentials.py (write-only vault seam), never stored plaintext, never returned. The Connection row stores credential_ref only."
+  },
+  {
+   "step": 6,
+   "name": "Connect an unstructured / document source",
+   "route": "#/catalogue/connections/new?kind=files",
+   "screen": "Same wizard, files branch: drop-zone / folder upload -> file-type + size filters -> extraction settings (OCR off by default) -> test",
+   "api_calls": [
+    "POST /helix/api/v1/uploads (multipart, per-request scoped prefix) -> ObjectStoreRef[]",
+    "POST /helix/api/v1/connections {connector_kind:'filesystem', config:{object_prefix, include_globs, max_bytes}}",
+    "POST /helix/api/v1/connections/{id}:test -> counts readable files, reports unreadable ones by name",
+    "POST /helix/api/v1/connections/{id}:discover -> one DiscoveredObject per file with extracted text length, page count, detected metadata"
+   ],
+   "hitl_gate": "WIZARD-BLOCKING: the same Test step. A PDF that yields no extractable text is reported as a failure with the filename, never silently ingested as garbage (the POC's latin-1 fallback is explicitly not ported).",
+   "notes": "Upload directory is per-request/per-user scoped. The POC's shared-directory-wipe behaviour is a defect, not a pattern."
+  },
+  {
+   "step": 7,
+   "name": "Create a Context Lake",
+   "route": "#/lakes (New Lake) -> #/lakes/:lakeId",
+   "screen": "Lake Portfolio with state vocabulary; New Lake dialog (name, scope, description, sensitivity default) is the ONE legitimate dialog",
+   "api_calls": [
+    "POST /helix/api/v1/lakes {key,name,description,scope_path,workspace_id} -> lake",
+    "GET /helix/api/v1/lakes/{id}/overview"
+   ],
+   "hitl_gate": null,
+   "notes": "A Lake has NO stage selector. The chrome must not render stage chips on any #/lakes route."
+  },
+  {
+   "step": 8,
+   "name": "Autopilot brief — conversational intake",
+   "route": "#/lakes/:lakeId/compose/brief",
+   "screen": "Chat intake with inline file attach, source multi-select from usage-scoped connections, memory rail on the right showing what the Autopilot already remembers about this lake",
+   "api_calls": [
+    "POST /helix/api/v1/lakes/{id}/autopilot/thread {workspace_id, if_absent:true} -> thread (idempotent)",
+    "POST /helix/api/v1/lakes/{id}/autopilot/thread/{tid}/brief {prose, uploaded_file_refs, connection_ids}",
+    "GET /helix/api/v1/lakes/{id}/autopilot/thread/{tid}/messages?after_seq= (or SSE /stream)",
+    "GET /helix/api/v1/lakes/{id}/autopilot/thread/{tid}/memory?kind=",
+    "POST /helix/api/v1/lakes/{id}/autopilot/thread/{tid}/memory {kind, key, value} (pin a decision)"
+   ],
+   "hitl_gate": "No machine write happens on brief submission. The brief produces a PLAN, nothing else. Memory is append-only and bitemporal — 'what did we decide in August' is answerable via ?as_of=.",
+   "notes": "extract_brief (app/autopilot/extract.py) already exists and turns prose into structured intent. Uses the model client with a deterministic fallback so the flow works with no LLM configured."
+  },
+  {
+   "step": 9,
+   "name": "Composition Plan review — the first hard gate",
+   "route": "#/lakes/:lakeId/compose/plan/:planId",
+   "screen": "Plan artifact: entities · mappings · glossary seeds · rules · metrics · sensitivity pre-tags, each item accept/edit/drop; an explicit 'Will NOT do' block; open questions; reconciliation findings carried with evidence and confidence",
+   "api_calls": [
+    "POST /helix/api/v1/lakes/{id}/autopilot/plan:draft {thread_id, brief_id} -> generated plan (planner service)",
+    "GET /helix/api/v1/lakes/{id}/autopilot/plan/{pid}",
+    "GET /helix/api/v1/lakes/{id}/autopilot/plan/{pid}/diff?against=N",
+    "PATCH /helix/api/v1/lakes/{id}/autopilot/plan/{pid}/items/{itemId} {state:'accepted'|'dropped', spec}",
+    "POST /helix/api/v1/lakes/{id}/autopilot/plan/{pid}:approve {expected_version}"
+   ],
+   "hitl_gate": "HITL GATE 1 — PLAN APPROVAL. Nothing is executed until approve returns. approve takes expected_version and fails on mismatch (optimistic concurrency), so approving a plan someone revised under you is impossible. Self-approval is permitted here by design (plan.approve, owns_resource=True) — the gate is 'a human read it', not maker-checker.",
+   "notes": "plan.draft/read/diff/approve already exist in app/autopilot/plan.py. Only the DRAFTING service (brief + discovered objects -> plan items) and the HTTP routes are missing."
+  },
+  {
+   "step": 10,
+   "name": "Staged compile execution — narrated SSE run",
+   "route": "#/lakes/:lakeId/compose/run/:runId",
+   "screen": "Live step checklist per phase and per source; 'this continues if you close this page'; each narration line ties back to a plan item; the run also appears in the Job & Run Console",
+   "api_calls": [
+    "POST /helix/api/v1/lakes/{id}/compile {plan_id, connection_ids} -> {job_id, run_id} (job queued, returns immediately)",
+    "GET /helix/api/v1/jobs/{jobId}/stream (SSE: phase EXTRACT -> RECONCILE -> MEDIATE -> UNIFY, with per-event event_id for Last-Event-ID resume)",
+    "GET /helix/api/v1/jobs/{jobId} (poll fallback)",
+    "GET /helix/api/v1/lakes/{id}/graph?limit= (live concept count during the run)"
+   ],
+   "hitl_gate": "Execution PAUSES at MEDIATE whenever the deep pass produced anything the plan did not settle. The stream emits {phase:'MEDIATE', state:'blocked', checkpoint_id} and stops.",
+   "notes": "run_compile in app/autopilot/stream.py already implements EXTRACT/RECONCILE/MEDIATE/UNIFY with per-phase units of work and the cross-namespace-edge invariant check. It needs a job runner and an HTTP SSE wrapper, not a rewrite."
+  },
+  {
+   "step": 11,
+   "name": "Reconciliation mediation checkpoint — the second hard gate",
+   "route": "#/lakes/:lakeId/compose/run/:runId/reconcile",
+   "screen": "Proposal cards, each showing the two sub-ontology nodes side by side with MEASURED evidence ('these two share 94% of email values', n=…), confidence, and four buttons",
+   "api_calls": [
+    "GET /helix/api/v1/lakes/{id}/compile/{runId}/checkpoint -> {unresolved, proposals[]}",
+    "POST /helix/api/v1/lakes/{id}/reconcile/proposals/{pid}:decide {action:'map'|'keep_distinct'|'reject'|'park', reason, canonical_name?}",
+    "POST /helix/api/v1/lakes/{id}/reconcile/proposals/{pid}:set-authoritative {system_of_record_connection_id}",
+    "POST /helix/api/v1/lakes/{id}/compile/{runId}:resume"
+   ],
+   "hitl_gate": "HITL GATE 2 — MEDIATION. Never auto-merge. Every decision is ledgered with the acting binding. Unmatched keys spill into the Drift & DQ queue rather than being dropped. Resume is refused while unresolved > 0 and says so in the typed envelope.",
+   "notes": "graph/reconcile.decide and set_authoritative already exist. Only routes + the resume wiring are missing."
+  },
+  {
+   "step": 12,
+   "name": "Document meaning lands as proposals, not writes",
+   "route": "#/lakes/:lakeId/pulse/meaning-changes (and #/lakes/:lakeId/atlas/documents/:docId)",
+   "screen": "Side-by-side: source document pane beside the extracted concept pane, with the page region that produced each claim highlighted; accept / amend / reject per extraction",
+   "api_calls": [
+    "GET /helix/api/v1/lakes/{id}/pulse/meaning-changes",
+    "GET /helix/api/v1/lakes/{id}/documents/{docId} -> {text, pages, extractions[]}",
+    "POST /helix/api/v1/lakes/{id}/documents/{docId}/extractions/{eid}:decide {action, correction}"
+   ],
+   "hitl_gate": "HITL GATE 2b — every document-derived concept arrives unverified with a provenance pointer (file, page, offset). Corrections are made ON the extraction, never by retyping the document.",
+   "notes": "This is the unstructured half of the compile. It runs inside the same UNIFY phase but produces review-queue items rather than accepted concepts."
+  },
+  {
+   "step": 13,
+   "name": "Atlas curation — verify the meaning layer",
+   "route": "#/lakes/:lakeId/atlas (editor: #/lakes/:lakeId/atlas/concepts/:conceptId)",
+   "screen": "Faceted virtualized browse (type, owner, steward, certification, sensitivity, source, freshness); structured editors per type — glossary term / metric formula builder / business rule / entity mapping; Rendered/Source toggle; provenance panel",
+   "api_calls": [
+    "GET /helix/api/v1/lakes/{id}/concepts?q=&node_type=&certification=",
+    "GET /helix/api/v1/lakes/{id}/concepts/detail?path=",
+    "GET /helix/api/v1/atlas/concepts/{lakeId}/load-bearing?path= -> renders 'Propose change' vs 'Save'",
+    "PUT /helix/api/v1/lakes/{id}/concepts {path, frontmatter, body} (direct write when not load-bearing)",
+    "POST /helix/api/v1/atlas/proposals {lake_id, changes[]} (when load-bearing)",
+    "POST /helix/api/v1/atlas/proposals/{pid}:approve {approver_id}",
+    "POST /helix/api/v1/lakes/{id}/concepts:verify {paths[]}",
+    "GET /helix/api/v1/atlas/queue?lake_id=&state=open"
+   ],
+   "hitl_gate": "HITL GATE 3 — VERIFICATION. Every AI-authored concept lands certification='unverified'. Editing a verified concept's content resets it to unverified and re-queues it (the POC's content_changed -> verified=False rule, which is the integrity property worth porting verbatim). Load-bearing edits become proposals, not saves.",
+   "notes": "load-bearing detection and proposal approval already exist. The concept WRITE path and the structured editors' backing endpoints do not."
+  },
+  {
+   "step": 14,
+   "name": "Graph review — see the shape before you ship it",
+   "route": "#/lakes/:lakeId/graph",
+   "screen": "Neighbourhood-first canvas (focus concept + 2-3 curated hops), lens switcher (ownership/freshness/sensitivity/certification/conflicts), violations drawer, impact explorer",
+   "api_calls": [
+    "GET /helix/api/v1/lakes/{id}/graph/neighborhood?seeds=&depth=",
+    "GET /helix/api/v1/lakes/{id}/constraints -> advisory violation list",
+    "GET /helix/api/v1/lakes/{id}/graph/impact?concept_ids=",
+    "POST /helix/api/v1/lakes/{id}/inference:run -> proposals only, auto_applied is always 0"
+   ],
+   "hitl_gate": "Inference is propose-only, permanently. Nothing the reasoner derives enters the graph without a decision.",
+   "notes": "All four endpoints already exist and are wired in src/pages/lake/TabGraph.tsx. This step needs polish, not construction."
+  },
+  {
+   "step": 15,
+   "name": "Define the Context Product — curate the slice",
+   "route": "#/operations/products/new?lake=:lakeId",
+   "screen": "Product wizard: name/key/purpose -> concept selector (pick by type, tag, path glob, or explicit multi-select from Atlas) -> owner -> sensitivity profile -> preview of what resolves",
+   "api_calls": [
+    "POST /helix/api/v1/products {lake_id, workspace_id, key, name, description, concept_selector, owner_user_id}",
+    "POST /helix/api/v1/products/{pid}/selector:preview -> {resolved_concepts[], counts_by_type, excluded_by_sensitivity[]}"
+   ],
+   "hitl_gate": null,
+   "notes": "ContextProduct.concept_selector resolves over BOTH the product's own layer and the Lake's shared layer, product winning on collision. listing_state starts 'draft' — that IS the Dev environment."
+  },
+  {
+   "step": 16,
+   "name": "Compile the Dev briefing pack",
+   "route": "#/operations/products/:productId (stage chip = DRAFT)",
+   "screen": "Product Detail with the stage selector active (the only place it appears): DRAFT · TEST · PROD, TEST/PROD rendered as 'not cut yet'. Summary sidebar counts. Compile Dev pack button with an async job modal carrying a step checklist.",
+   "api_calls": [
+    "POST /helix/api/v1/products/{pid}/dev:compile -> {job_id}",
+    "GET /helix/api/v1/jobs/{jobId}/stream (SSE)",
+    "GET /helix/api/v1/products/{pid}/dev/pack -> {token_estimate, metrics[], glossary[], rules[], entities[], sources_in_scope[], manifest_digest}"
+   ],
+   "hitl_gate": null,
+   "notes": "This is the token-economy artifact: 'a few thousand tokens of approved meaning, not the whole database'. Structured fields come from concept frontmatter — NOT regex-parsed out of markdown bodies, which is the POC compiler's implicit format contract and its worst latent bug."
+  },
+  {
+   "step": 17,
+   "name": "Evaluate in the Playground as a consumer",
+   "route": "#/operations/products/:productId/playground",
+   "screen": "Acting-identity selector (test AS a grant, never as yourself), question box, answer with citations, the governed-context panel with token count, what was masked from this consumer, and the ledger_id",
+   "api_calls": [
+    "GET /helix/api/v1/products/{pid}/grants -> selectable acting identities (a Dev product gets one synthetic dev grant)",
+    "POST /helix/api/v1/products/{pid}/playground/ask {question, acting_grant_id, depth} -> {answer, citations[], package{items, pinned, redacted}, ledger_id, budget}",
+    "POST /helix/api/v1/feedback {ledger_id, verdict, note}"
+   ],
+   "hitl_gate": "Not a gate, but the Dev readiness checklist counts playground runs: a product with zero evaluated questions shows an advisory 'never tested' flag on the release step.",
+   "notes": "gateway/modes.ask + retrieval/pipeline + attest/gate already implement retrieve -> mask -> attest -> answer -> ledger. The playground is a thin acting-as wrapper over it."
+  },
+  {
+   "step": 18,
+   "name": "Dev release — the product is made",
+   "route": "#/operations/products/:productId/dev-release",
+   "screen": "Readiness panel: unresolved mediation = 0 (blocking) · constraint violations (advisory, listed) · unverified concept count (acknowledge-with-reason) · description coverage % · at least one evaluated question (advisory) · manifest digest; mandatory reason; one primary button",
+   "api_calls": [
+    "GET /helix/api/v1/products/{pid}/dev/readiness -> per-check {state:'pass'|'advisory'|'blocked', detail, drill_route}",
+    "POST /helix/api/v1/products/{pid}/dev:publish {reason, acknowledged_advisories[]} -> {listing_state:'published', dev_manifest_digest, ledger_id}",
+    "GET /helix/api/v1/ledger/entries?subject_id={pid}"
+   ],
+   "hitl_gate": "HITL GATE 4 — DEV RELEASE. Blocking checks cannot be acknowledged away; advisory checks require an explicit acknowledgement with a reason. The decision is written to the hash-chained Decision Ledger with the acting binding. ERRORED checks ('the check could not run') render visually distinct from FAILED ones — 'the gate could not run' is not a quality verdict.",
+   "notes": "Dev release does NOT cut a ProductVersion row: the schema's CHECK is stage IN ('test','prod') because Dev is the Lake's working compile. Dev release flips listing_state to 'published' and pins a dev manifest digest. Freezing to TEST is the next hop and must be visible-but-disabled with its deny reason."
+  },
+  {
+   "step": 19,
+   "name": "Land back on the product, done",
+   "route": "#/operations/products/:productId?stage=dev",
+   "screen": "Product Detail Dev stage: version chip 'dev · published', consumers (none yet), Evaluate and Consume tabs, changelog, the Publish and Share buttons as TWO separate controls with Share disabled carrying its deny reason",
+   "api_calls": [
+    "GET /helix/api/v1/products/{pid}",
+    "GET /helix/api/v1/products/{pid}/dev/pack",
+    "GET /helix/api/v1/ledger/entries?subject_kind=context_product&subject_id={pid}"
+   ],
+   "hitl_gate": null,
+   "notes": "Closing the loop: the Dashboard portfolio grid now shows the lake with one product nested inline, Dev state populated, Test and Prod hollow ('not bound')."
+  }
+ ],
+ "backend_tasks": [
+  {
+   "id": "BE-01",
+   "title": "Connector registry + SPI hardening",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/registry.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/sqlalchemy_base.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/mysql.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/spi.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/postgres.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/__init__.py"
+   ],
+   "must_do": [
+    "Expose get_connector(kind) -> Connector and list_connectors() -> [{kind, name, version, capabilities, auth_methods, freshness_label, package_type}] from a module-level registry keyed by kind. No frontend list of connectors anywhere.",
+    "Extract the shared SQL introspection into sqlalchemy_base.SqlConnector so postgres/mysql/generic differ only in dialect specifics (system catalogue queries, grant-script text, read-only verification probe).",
+    "Add Connector.package_type ('connector'|'miner'|'orchestrator'|'utility'|'custom') for the catalogue filter chips.",
+    "Bound every source-touching call: profile/sample must carry a statement timeout and a row cap; never issue an unbounded COUNT(*) or SELECT DISTINCT (the two POC hangs).",
+    "test() must return read_only_verified as a MEASURED fact — attempt a write in a rolled-back transaction and record the refusal — not an assumption from the connection string."
+   ],
+   "port_from_poc": [
+    "backend/app/datasource.py build_url/get_engine/test_connection (shape only; add pooling reuse, timeouts, no plaintext password)",
+    "backend/app/connectors/sql.py lines ~71-343 introspect_to_concepts / derive_entities / derive_joins / cross_link_concepts / _sample_values / _example_sql — port the DETERMINISTIC structure->concept logic only, after deleting _PREFIX/_domain_for/_sensitivity_for/_CATEGORICAL/_CAT_COLS",
+    "backend/app/connectors/sql.py curated_overlay() and build_bundle_concepts(): DO NOT PORT — delete entirely"
+   ],
+   "depends_on": []
+  },
+  {
+   "id": "BE-02",
+   "title": "Filesystem / document connector + text extraction",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/files.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/extract_text.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/storage/__init__.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/storage/blob.py"
+   ],
+   "files_modify": [],
+   "must_do": [
+    "FilesystemConnector implementing the SPI: discover() lists one DiscoveredObject per file (object_kind='document') with size, sha256, page/sheet count, extracted-text length, and detected header metadata; read() streams extracted text in chunks.",
+    "extract_text supports txt/md/csv/xlsx (openpyxl)/pdf (pypdf)/docx, each behind a size cap and a per-file timeout. A PDF that yields no extractable text is a HARD failure naming the file — never a latin-1 regex fallback that emits garbage.",
+    "blob.py is a storage interface (put/get/presign/delete) with a local-filesystem implementation and an S3-compatible one; ObjectStoreRef rows are the index. No direct cloud SDK calls outside this module.",
+    "Upload prefixes are per-org and per-request: org/{org_id}/uploads/{request_id}/{sanitised_name}. Never a shared directory, never a wipe-on-write.",
+    "Chunk documents at extraction time with stable chunk ids and page/offset anchors so provenance can point at a page region."
+   ],
+   "port_from_poc": [
+    "backend/app/connectors/documents.py _extract_text and list_directory (port), build_link_index (port the idea, drop the hr_ prefix strip and the _STOP wordlist)",
+    "backend/app/connectors/documents.py _AREA_TAGS, domain='HR', _META_PATTERNS, the HR summary prompt: DO NOT PORT"
+   ],
+   "depends_on": [
+    "BE-01"
+   ]
+  },
+  {
+   "id": "BE-03",
+   "title": "Tenant classification rules — replaces every hardcoded domain/sensitivity guess",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/classify.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/models/classification.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/models/__init__.py"
+   ],
+   "must_do": [
+    "ClassificationRule table: org-scoped rows {id, scope_path, match_kind ('object_name_regex'|'column_name_regex'|'column_type'|'tag'), pattern, assigns_sensitivity, assigns_domain, assigns_tags, priority, enabled, created_by}. Ships EMPTY for a new tenant.",
+    "classify.py evaluates rules in priority order and returns {sensitivity, domain, tags, evidence[]}. With no rules configured it returns sensitivity=None, domain=None and an evidence note saying so — it must NEVER invent 'HR', 'Finance' or 'internal'.",
+    "Name-prefix stripping for titles is driven by a tenant-configured prefix list, or inferred as the longest common prefix across >60% of discovered objects, or not done at all.",
+    "Sensitivity suggestions are SURFACED for steward confirmation (DiscoveredObject.suggested_sensitivity + classification_evidence), never applied silently to a Concept.",
+    "Provide a seedable default ruleset file that an admin explicitly imports — shipped as data, not as code."
+   ],
+   "port_from_poc": [
+    "Nothing. This task exists specifically to delete backend/app/connectors/sql.py:48-61, documents.py:125-131 and enrich.py:20-30."
+   ],
+   "depends_on": []
+  },
+  {
+   "id": "BE-04",
+   "title": "Credential vault seam + connection service",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/connect/credentials.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/services/__init__.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/services/connections.py"
+   ],
+   "files_modify": [],
+   "must_do": [
+    "credentials.py: put(org_id, ref, material) / get(ref) / rotate(ref) / delete(ref) behind an interface. Local dev implementation uses an env-keyed Fernet box; production binds to the platform secrets service. get() is callable ONLY from connector execution paths and never from a route handler.",
+    "Secrets are write-only from the API's perspective: no endpoint ever returns credential material. Reveal, where permitted at all, requires a step-up assertion and is ledgered.",
+    "services/connections.py owns: create_draft, run_test (records last_tested_at, status_detail, read_only_verified, and a ConnectionTest row for the diagnostic route), run_discover (persists DiscoveredObject with schema-diff against the previous snapshot), set_usage_scopes, activate, pause.",
+    "Discovery diffing uses connect/spi.diff_schema (already written) and raises SilentFailure via check_discovery_result when a discover returns zero objects on a source that previously had some — a silent empty discover is the failure mode that looks like success."
+   ],
+   "port_from_poc": [
+    "backend/app/api/datasources.py browser folder-upload -> registered source flow (:87-119) — port the UX shape, add size/count/type limits and traversal sanitisation",
+    "backend/app/models/__init__.py:346 DataSource.password plaintext: DO NOT PORT"
+   ],
+   "depends_on": [
+    "BE-01",
+    "BE-02",
+    "BE-03"
+   ]
+  },
+  {
+   "id": "BE-05",
+   "title": "Connections + connectors + uploads HTTP surface",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/connect_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/main.py"
+   ],
+   "must_do": [
+    "GET /connectors; GET /connectors/{kind}",
+    "POST /connections; GET /connections; GET /connections/{id}; PATCH /connections/{id}; DELETE /connections/{id}",
+    "POST /connections/{id}:test -> TestResult incl. failure_class ('network'|'auth'|'permission'|'tls'|'quota'|'timeout') and generate_grant_script output; GET /connections/{id}/tests/{testId} for the shareable diagnostic route",
+    "POST /connections/{id}:discover; GET /connections/{id}/objects (paged); GET /connections/{id}/drift",
+    "POST /connections/{id}:activate; POST /connections/{id}:pause",
+    "POST /uploads (multipart, per-request prefix, hard size/count/type limits, returns ObjectStoreRef[])",
+    "GET /connections/{id}/health for the Connections Health Board",
+    "Every route re-checks capability via get_capabilities — the UI reflecting a permission is never the enforcement."
+   ],
+   "port_from_poc": [
+    "backend/app/api/datasources.py and backend/app/api/connectors.py: port the route SHAPES only; every default in the POC file is HR and every handler resolves a single global source engine"
+   ],
+   "depends_on": [
+    "BE-04"
+   ]
+  },
+  {
+   "id": "BE-06",
+   "title": "Model client — one seam, graceful degradation, token accounting",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/model/__init__.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/model/client.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/model/prompts.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/model/budget.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/config.py"
+   ],
+   "must_do": [
+    "All inference goes through the platform model-service at settings.model_service_url (task-slot addressed), never a provider SDK. Task slots: 'plan.draft', 'concept.describe', 'reconcile.hypothesise', 'doc.summarise', 'answer.synthesise', 'answer.judge'.",
+    "Every call returns None on failure and every caller has a deterministic fallback — the platform must run end to end with NO model configured. This is the single most valuable contract in the POC.",
+    "Errors are classified and logged (auth / quota / timeout / malformed) rather than swallowed by a bare except; retries with backoff; a hard per-call timeout.",
+    "budget.py records tokens and cost per invocation into ToolInvocation / a model_invocations row, keyed to lake and job, so the Cost & Token Meter is real data.",
+    "prompts.py holds every prompt as a named, versioned template with NO domain vocabulary. Prompts take {domain_hint} from tenant configuration, defaulting to 'the tenant's business domain'.",
+    "chat_json applies brace-extraction repair and then SCHEMA-VALIDATES; an unparseable response is a failure, not a shrug."
+   ],
+   "port_from_poc": [
+    "backend/app/llm/provider.py — port the graceful-degradation contract and chat_json repair; do not port the direct OpenAI/Gemini clients or the pinned model id",
+    "backend/app/connectors/enrich.py — port the prompt structure and the _link_sources trick; delete guess_domain()"
+   ],
+   "depends_on": []
+  },
+  {
+   "id": "BE-07",
+   "title": "Brief -> Composition Plan drafting service",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/autopilot/planner.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/autopilot/extract.py"
+   ],
+   "must_do": [
+    "planner.propose(scoped, thread_id, brief_id, connection_ids) reads: the extracted brief intent, the DiscoveredObject sets for the selected connections, uploaded document extractions, and the thread's pinned memory. It returns plan items in the existing PLAN_ITEM_KINDS vocabulary plus will_not_do, open_questions and reconciliation_findings, then calls plan.draft().",
+    "DETERMINISTIC ITEMS FIRST: every table/file becomes a source-concept item and every declared foreign key becomes a join item with no model involvement. Model calls only add glossary seeds, metric candidates, business rules and descriptions — and each such item is marked deterministic=False so the UI can show what a machine guessed.",
+    "will_not_do is populated, not decorative: objects excluded by size cap, columns excluded by sensitivity, sources the brief did not select, and anything the model was not confident enough to propose.",
+    "reconciliation_findings carries the cheap-pass evidence with the measured number intact ('share 94% of values, n=12,431'), never a hedge.",
+    "With no model available, propose() still returns a complete deterministic plan. Every LLM-derived item carries provenance {task_slot, model_id, confidence}."
+   ],
+   "port_from_poc": [
+    "backend/app/connectors/enrich.py generate_business_concepts + schema_summary (add a size cap; a 500-table schema must be summarised in tiers, not truncated silently)"
+   ],
+   "depends_on": [
+    "BE-06",
+    "BE-04"
+   ]
+  },
+  {
+   "id": "BE-08",
+   "title": "Autopilot HTTP surface completion (thread, brief, memory, plan, SSE)",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/autopilot_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/routes.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/main.py"
+   ],
+   "must_do": [
+    "Move the existing autopilot routes out of routes.py into autopilot_routes.py and add: POST /lakes/{id}/autopilot/plan:draft, GET /lakes/{id}/autopilot/plan/{pid}, PATCH .../plan/{pid}/items/{itemId}, POST .../thread/{tid}/memory, GET /lakes/{id}/autopilot/threads, POST .../thread/{tid}/message (free-form turn).",
+    "GET /lakes/{id}/autopilot/thread/{tid}/stream — SSE over stream_thread, honouring Last-Event-ID, with the heartbeat frame already implemented.",
+    "Every write resolves capability from the REQUEST principal via governance.resolve/check — never from the thread owner. This is the privilege-escalation shape the governance module exists to close.",
+    "All Autopilot-executed writes stamp actor as dual attribution: {kind:'user_via_agent', user_id, agent:'autopilot'} so every surface can render 'Maya (via Autopilot)'.",
+    "Response headers set X-Accel-Buffering: no and media_type text/event-stream."
+   ],
+   "port_from_poc": [
+    "backend/app/api/projects.py SSE wiring shape (media_type + X-Accel-Buffering)"
+   ],
+   "depends_on": [
+    "BE-07"
+   ]
+  },
+  {
+   "id": "BE-09",
+   "title": "Job runner + compile orchestration + run console API",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/services/jobs.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/services/runner.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/job_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/autopilot/stream.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/main.py"
+   ],
+   "must_do": [
+    "jobs.py: enqueue(kind, payload, lake_id, acting_user_id) / claim() using SELECT ... FOR UPDATE SKIP LOCKED against helix_jobs (the model already exists) / heartbeat / complete / fail with attempt counting and dead-lettering.",
+    "runner.py: an in-process background worker started from the FastAPI lifespan in dev (and runnable as a separate process in prod) that dispatches by kind: 'lake.compile', 'product.dev_compile', 'connection.discover', 'document.ingest', 'embed.concepts'.",
+    "Job progress events are PERSISTED (a job_events table or a jsonb array on the job with monotonic seq), so the SSE endpoint replays from Last-Event-ID and a refresh does not lose the narration. 'Continues if you close this page' must be literally true.",
+    "POST /lakes/{id}/compile -> {job_id, run_id}; GET /jobs (filterable by kind/lake/state); GET /jobs/{id}; GET /jobs/{id}/stream (SSE); POST /jobs/{id}:retry; GET /lakes/{id}/compile/{runId}/checkpoint; POST /lakes/{id}/compile/{runId}:resume.",
+    "run_compile's emit callback writes job events instead of only yielding, and the MEDIATE pause sets job.state='blocked' with the checkpoint id in the payload. Resume is REFUSED with a typed envelope while unresolved > 0.",
+    "Both generators must stop swallowing exceptions into a string (the POC's services.py:395/540 defect): a failed phase records the exception class, the phase, and a correlation id."
+   ],
+   "port_from_poc": [
+    "backend/app/services.py compile_datasource_events (c) and cdc_sync_events (d) — the SSE compile-with-progress UX and incremental re-derivation are the two most valuable flows in the POC; port the narration structure, not the HR-shaped payloads"
+   ],
+   "depends_on": [
+    "BE-08",
+    "BE-05"
+   ]
+  },
+  {
+   "id": "BE-10",
+   "title": "Reconciliation mediation HTTP surface",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/reconcile_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/main.py"
+   ],
+   "must_do": [
+    "GET /lakes/{id}/reconcile/proposals?state=&run_id= -> proposals with both sides' evidence, measured overlap, confidence, default_action and dedupe key.",
+    "POST /lakes/{id}/reconcile/proposals/{pid}:decide {action, reason, canonical_name?} wrapping graph.reconcile.decide — actions map | keep_distinct | reject | park. Reason is mandatory on every action.",
+    "POST /lakes/{id}/reconcile/proposals/{pid}:set-authoritative {connection_id} wrapping set_authoritative.",
+    "POST /lakes/{id}/reconcile:bulk-decide for a filtered set, producing ONE batched ledger entry.",
+    "GET /lakes/{id}/reconcile/unmatched -> the unresolved-key spill that feeds the Drift & DQ queue.",
+    "No endpoint may auto-merge. There is no 'accept all high-confidence' shortcut."
+   ],
+   "port_from_poc": [],
+   "depends_on": [
+    "BE-09"
+   ]
+  },
+  {
+   "id": "BE-11",
+   "title": "Document ingestion pipeline — files to governed concepts",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/pulse/documents.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/graph/doc_stages.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/document_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/graph/compile_stages.py"
+   ],
+   "must_do": [
+    "doc_stages.extract_documents(scoped, scope) is a peer of the existing extract(): each document becomes a Document concept in its own source namespace with provenance {connection_id, object_key, sha256, page, char_range} on every derived claim.",
+    "Model-derived claims (definitions, rules, entitlements found in a policy document) land as ReviewQueueItem proposals with certification='unverified', never as accepted concepts.",
+    "Link documents to structured concepts by term index + embedding similarity, emitting candidate edges into the same reconciliation pipeline rather than writing edges directly.",
+    "GET /lakes/{id}/documents; GET /lakes/{id}/documents/{docId} (text + pages + extractions); POST /lakes/{id}/documents/{docId}/extractions/{eid}:decide; GET /lakes/{id}/pulse/meaning-changes.",
+    "Re-ingesting a changed document produces a SEMANTIC diff against the current concept (not a text diff) and a merge decision with the five strategies: version_link / supersede / amend / partial / add_new, each writing bitemporal valid_from/valid_to and supersedes links."
+   ],
+   "port_from_poc": [
+    "backend/app/contextops.py — the five-strategy merge model with bitemporal windows and cross-linked lineage is genuinely differentiated; port analyze/interpret/apply. MUST fix: the frozen date at contextops.py:219-220, the HR prompt at :106, and the title-token-overlap matcher at :73-88 (use doc sha256 + embeddings)"
+   ],
+   "depends_on": [
+    "BE-02",
+    "BE-06",
+    "BE-09"
+   ]
+  },
+  {
+   "id": "BE-12",
+   "title": "Atlas write path — concept CRUD, proposals, verification, certification",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/atlas/editor.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/atlas_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/routes.py"
+   ],
+   "must_do": [
+    "PUT /lakes/{id}/concepts {path, frontmatter, body} — writes a ConceptRevision, updates the concept, rebuilds outbound edges from body links, and re-runs constraints for the touched types. Refuses with a typed envelope when the concept is load-bearing, telling the caller to open a proposal.",
+    "POST /atlas/proposals {lake_id, changes[]} / GET /atlas/proposals / GET /atlas/proposals/{pid} (semantic diff + blast radius) / POST :approve / POST :reject — approve merges every change as ONE batched ledger entry.",
+    "CONTENT-CHANGE INVALIDATION: editing the body or any semantic frontmatter key of a verified concept resets certification to 'unverified' and enqueues a review item. Cosmetic key changes (tags, owner) do not.",
+    "POST /lakes/{id}/concepts:verify {paths[], reason} and POST /lakes/{id}/concepts:certify with the ladder uncertified -> steward_verified -> certified and an expiry.",
+    "POST /lakes/{id}/atlas/bulk {operation, concept_ids, params} with a dry-run preview, an undo window, and one batched ledger entry.",
+    "GET /lakes/{id}/atlas/facets for the faceted browse counts; list_concepts must be paginated and keyset-based (the POC has none and dies at 50k)."
+   ],
+   "port_from_poc": [
+    "backend/app/authoring.py (a) create/edit/verify/delete keeping file + index + link graph in sync, especially the content_changed -> verified=False rule at :108-115",
+    "backend/app/api/concepts.py _links_for — port but replace the N+1 db.get with a join"
+   ],
+   "depends_on": [
+    "BE-09"
+   ]
+  },
+  {
+   "id": "BE-13",
+   "title": "Context Product lifecycle — create, selector, Dev compile, readiness, Dev publish",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/lifecycle/__init__.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/lifecycle/products.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/lifecycle/selector.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/lifecycle/pack.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/lifecycle/manifest.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/lifecycle/readiness.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/product_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/main.py"
+   ],
+   "must_do": [
+    "selector.resolve(scoped, product) evaluates concept_selector {include:[{by:'type'|'tag'|'path_glob'|'id', value}], exclude:[...]} over BOTH the product layer (product_id = this) and the Lake layer (product_id IS NULL), product winning on collision. Returns resolved concepts plus excluded_by_sensitivity with the reason.",
+    "pack.compile_dev(scoped, product_id) builds the briefing pack: approved metrics with their attested SQL, glossary, business rules, entity/table scope with columns and sampled enum values, anti-patterns, and a token estimate. ALL STRUCTURED FIELDS COME FROM CONCEPT FRONTMATTER — never regex-parsed out of markdown bodies. Persist the pack keyed by manifest digest.",
+    "manifest.digest(...) canonicalises {concept ids + revision ids, source bindings, task-slot mappings, reference-tool versions} and hashes it, so drift invalidates a readiness result rather than silently passing.",
+    "readiness.evaluate() returns per-check {key, state:'pass'|'advisory'|'blocked'|'errored', detail, drill_route, count}. BLOCKING: unresolved mediation > 0, any concept in the selector missing a required type field, selector resolving to zero concepts. ADVISORY: constraint violations, unverified concept count, description coverage below threshold, zero evaluated questions. ERRORED is distinct from BLOCKED and must say 'the check could not run'.",
+    "POST /products; GET /products; GET /products/{id}; PATCH /products/{id}; POST /products/{id}/selector:preview; POST /products/{id}/dev:compile (enqueues a job); GET /products/{id}/dev/pack; GET /products/{id}/dev/readiness; POST /products/{id}/dev:publish {reason, acknowledged_advisories[]}.",
+    "DEV IS NOT A ProductVersion ROW. helix_product_versions has CHECK stage IN ('test','prod') because Dev is the Lake's working compile. Dev publish sets listing_state='published', stores dev_manifest_digest and dev_published_at on the product, and writes a ledger entry. Freezing to TEST is a separate, later action that must render DISABLED with its deny reason, never hidden."
+   ],
+   "port_from_poc": [
+    "backend/app/compiler.py compile_product() — the briefing-pack shape and token estimate are the token-economy differentiator; port the OUTPUT contract, replace the regex body parsing (_SQL_RE/_COL_RE/_VAL_RE) with structured frontmatter reads",
+    "backend/app/authoring.py (b) publish_product's auto-gate on conformance + golden tests — port the gating mechanic as readiness.evaluate"
+   ],
+   "depends_on": [
+    "BE-12",
+    "BE-09"
+   ]
+  },
+  {
+   "id": "BE-14",
+   "title": "Dev Playground — evaluate as a consumer, ledgered",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/playground_routes.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/gateway/dev_grant.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/gateway/modes.py"
+   ],
+   "must_do": [
+    "dev_grant.synthetic_grant(product_id, acting_user_id) mints an ephemeral, ledgered ConsumptionGrant pinned to the Dev pack so the Playground goes through the SAME policy door as a real consumer. No internal shortcut, no direct Lake read.",
+    "POST /products/{id}/playground/ask {question, acting_grant_id, depth, valid_at?} -> {answer, citations[], package{items with inclusion_reason, pinned, redacted}, masked_fields[], ledger_id, budget_ms, token_count}. Reuses gateway.modes.ask + retrieval.pipeline + attest.gate unchanged.",
+    "GET /products/{id}/grants lists selectable acting identities; the selector defaults to the synthetic dev grant and NEVER to 'as yourself' — testing as yourself proves nothing.",
+    "The response must state what was masked FROM the acting identity, not merely omit it.",
+    "POST /feedback {ledger_id, verdict:'up'|'down', note} creates a review-queue item linked to the ledger entry — the answer-to-change-request loop.",
+    "Every answer writes a ledger entry whether it succeeded, was refused, or errored (the POC's always-write finish() contract)."
+   ],
+   "port_from_poc": [
+    "backend/app/talk.py — port the ARCHITECTURE (route -> gate -> shield -> execute -> ledger, always-write finish()) as the spec. Do NOT port _match_metric's HR boosts, the O(n) token-overlap retrieval, or _ENTITLED role-set entitlement",
+    "backend/app/shield.py — port layer 1's INTENT only; implement with sqlglot AST validation (node types + referenced tables against the product scope), never substring keyword matching"
+   ],
+   "depends_on": [
+    "BE-13"
+   ]
+  },
+  {
+   "id": "BE-15",
+   "title": "Authentication, session, capabilities and the deny envelope",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/auth/__init__.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/auth/tokens.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/auth/idp.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/auth_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/deps.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/config.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/main.py"
+   ],
+   "must_do": [
+    "POST /auth/signin, POST /auth/refresh, POST /auth/signout, GET /auth/config (which IdP methods are enabled). Dev mode issues a signed short-lived JWT for a seeded identity; prod validates an OIDC/SAML assertion. Both produce the SAME token shape.",
+    "get_principal reads the bearer token FIRST and falls back to X-Helix-* headers only when app_env == 'dev' AND settings.allow_header_identity is true. There must be no path where an unauthenticated request resolves to an admin — the POC's rbac/__init__.py:36-49 fallback is the exact defect to avoid.",
+    "GET /me/capabilities returns {role, actions[], deny_reasons{action -> machine-readable reason}, cap_epoch, bindings[]} so the UI can render disabled controls carrying their reason.",
+    "Access-denied responses use the typed envelope with {code, reason_code, required_binding, required_scope, remediation, request_access_route}. Valid-but-foreign IDs return a UNIFORM 404 shape so existence never leaks.",
+    "Step-up assertion endpoint for high-risk actions (credential reveal, break-glass) — stubbed but real in shape."
+   ],
+   "port_from_poc": [
+    "backend/app/rbac/__init__.py — port the PERMISSIONS matrix shape and the require(action) dependency-factory pattern; replace get_current_user entirely"
+   ],
+   "depends_on": []
+  },
+  {
+   "id": "BE-16",
+   "title": "Migration 0004 — everything the new flow adds",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/alembic/versions/20260806_0004_dev_flow.py"
+   ],
+   "files_modify": [],
+   "must_do": [
+    "New tables: helix_classification_rules, helix_connection_tests, helix_job_events, helix_document_extractions, helix_product_dev_packs, helix_auth_sessions, helix_onboarding_state (derived-only view is preferred; only add the table if derivation proves too slow).",
+    "New columns: helix_context_products.dev_manifest_digest, .dev_published_at, .dev_published_by, .dev_publish_reason; helix_connections.usage_scopes (jsonb); helix_concepts.provenance (jsonb) if not already present.",
+    "Every new table carries org_id, the tenant_unique constraint, FORCE ROW LEVEL SECURITY, and a policy using current_setting('app.org_id') — matching the existing lineage exactly. A new table without RLS silently removes the tenancy model for that table.",
+    "Indexes: helix_job_events(org_id, job_id, seq); helix_document_extractions(org_id, document_id); helix_ledger_entries(org_id, created_at DESC) and helix_ledger_entries(org_id, subject_kind, subject_id) — both queried by recency and both missing in the POC.",
+    "Downgrade must be written and must actually run."
+   ],
+   "port_from_poc": [],
+   "depends_on": [
+    "BE-03",
+    "BE-09",
+    "BE-11",
+    "BE-13",
+    "BE-15"
+   ]
+  },
+  {
+   "id": "BE-17",
+   "title": "Federated search + command palette endpoint",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/search_routes.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/services/search.py"
+   ],
+   "files_modify": [],
+   "must_do": [
+    "GET /search?q=&kinds=&limit= federating concepts, lakes, products, connections, service accounts, ledger entries, approvals and jobs. Results are typed and grouped.",
+    "Scope-filtered at the QUERY level via the tenant session and the principal's visible scopes — never filtered after the fact in Python, and never returning an id the caller holds no binding for.",
+    "Backed by Postgres trigram + the existing concept embeddings; a hard result cap and a 200ms budget.",
+    "Returns command actions as well as navigation targets, each with its required action so the palette can disable rather than hide."
+   ],
+   "port_from_poc": [],
+   "depends_on": [
+    "BE-15"
+   ]
+  },
+  {
+   "id": "BE-18",
+   "title": "Onboarding checklist, dashboard fleet view and nav capability matrix",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/onboarding_routes.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/api/platform_routes.py"
+   ],
+   "must_do": [
+    "GET /onboarding/checklist derives each step's done-state from real counts (connections active, documents ingested, lakes with concepts > 0, products with a compiled dev pack) with a cta_route per step. No stored completion flags.",
+    "Extend GET /dashboard to the Band A / Band B / Band C shape: KPI rows (scale; health & attention), an attention list ordered by BLAST RADIUS then AGE (never recency) with ERRORED distinguished from REJECTED, and a portfolio grid of lakes with products nested inline. Where the platform has no data the endpoint returns an empty collection — it must never invent a number.",
+    "Add 'governance' to the _AREA_MATRIX in platform_routes.py: the nav has NINE sections and Governance currently has none.",
+    "Extend GET /me to return the nine-section matrix plus per-section required actions so the shell renders permission-driven nav without any `if (role === 'x')`."
+   ],
+   "port_from_poc": [
+    "backend/app/api/analytics.py — port the Context Trust score idea; implement as SQL aggregates or a materialised rollup, never by loading every row into memory"
+   ],
+   "depends_on": [
+    "BE-13",
+    "BE-15"
+   ]
+  },
+  {
+   "id": "BE-19",
+   "title": "De-hardcoding audit + domain-neutral fixtures",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/scripts/bootstrap_tenant.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/tests/conformance/test_no_domain_vocabulary.py"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/scripts/seed_lake.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/config.py"
+   ],
+   "must_do": [
+    "bootstrap_tenant.py provisions an EMPTY org: scopes, one workspace, one admin binding, node/edge type registries from graph/registry_seed.py, and nothing else. No demo lake, no demo product, no seeded personas.",
+    "test_no_domain_vocabulary.py greps the entire app/ tree for a denylist — 'hr_', 'fin_', 'employee', 'headcount', 'attrition', 'salary', 'POSH', 'cortex', '@cortex.local', 'Workforce 360' — and fails the build on a hit outside tests/fixtures. This is the mechanical guarantee the user's 'nothing hardcoded like HR' demand actually holds.",
+    "Any demo data lives under tests/fixtures/ or a separate fixtures package, is never imported from app code, and is loaded only by an explicit dev-only script flag.",
+    "Seeded identities used by the frontend dev switcher move behind app_env=='dev' and are created by bootstrap_tenant.py --with-dev-identities, never at boot.",
+    "No lifespan hook seeds anything. main.py's lifespan verifies the database and starts the job runner; that is all."
+   ],
+   "port_from_poc": [
+    "backend/app/seed/ (1402 lines), services.py bootstrap_defaults/ensure_demo_ready, authoring.py ensure_hr_workforce_360: DISCARD ALL"
+   ],
+   "depends_on": []
+  },
+  {
+   "id": "BE-20",
+   "title": "Constraint, coverage and conformance checks wired to readiness",
+   "files_create": [],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/graph/constraints.py",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/core/app/lifecycle/readiness.py"
+   ],
+   "must_do": [
+    "constraints.evaluate_lake gains a persist=True path that writes ConstraintViolation rows so the violation report is a standing list rather than a recomputation.",
+    "Classify each violation blocking vs advisory from the TypeConstraint row, and expose a drill route to the concept editor.",
+    "readiness.evaluate consumes constraint results, coverage (description + verification % on concepts in the selector), and the mediation-unresolved count, and returns them in the shared per-check shape.",
+    "A check that throws returns state='errored' with the exception class and a correlation id — never state='blocked', because 'the gate could not run' is not a quality verdict."
+   ],
+   "port_from_poc": [
+    "backend/app/okf/validator.py — port the correct spec posture (hard errors only for unparseable frontmatter and missing type) and add a pluggable rule registry"
+   ],
+   "depends_on": [
+    "BE-13"
+   ]
+  }
+ ],
+ "frontend_tasks": [
+  {
+   "id": "FE-01",
+   "title": "Design system — tokens, primitives, and the PwC enterprise voice",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/ui.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/Button.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/DataTable.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/Field.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/Wizard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/Drawer.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/ConfirmDialog.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/JobModal.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/DiffView.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/Markdown.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/StateChip.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/Gate.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/components/Attribution.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/index.css"
+   ],
+   "files_modify": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/tailwind.config.js"
+   ],
+   "screens": [
+    "No routes — this task owns the shared vocabulary every other frontend task imports. It must land FIRST."
+   ],
+   "must_do": [
+    "Keep the existing exports in ui.tsx (cx, TONE, PageHeader, Section, Chip, Badge, Dot, Metric, Empty, NotBuilt, ErrorNote, Segmented, Donut, Sparkline, Loading) source-compatible; extend, never rename.",
+    "Gate.tsx is the load-bearing primitive: <Gate action='product.publish'> renders children DISABLED with the machine-readable deny reason from /me/capabilities in a tooltip and an aria-describedby. Nothing in the app may hide a control it could disable.",
+    "StateChip.tsx implements the ONE state vocabulary: building · warm · cold · sunset (with date) · quarantined (red, struck) · not bound (hollow). Plus check states pass / advisory / blocked / errored, where errored is visually distinct from blocked.",
+    "Attribution.tsx renders an actor and NEVER renders 'Autopilot' alone or the user alone for an agent-executed change — always 'Maya (via Autopilot)'.",
+    "JobModal.tsx shows a step checklist, live SSE narration, and the literal line 'This continues if you close this page.'",
+    "Markdown.tsx ships a Rendered/Source toggle, Rendered by default. YAML is storage, never UI.",
+    "DataTable.tsx is virtualized (windowed) and keyset-paginated — it must survive 50k rows.",
+    "Drawer/ConfirmDialog: dialogs are for confirmations only. A drawer that needs tabs is a route; the component must not support tabs."
+   ],
+   "port_from_poc": [
+    "Nothing from the POC backend. Preserve the existing Helix component voice already in src/components/ui.tsx and src/index.css."
+   ],
+   "depends_on": []
+  },
+  {
+   "id": "FE-02",
+   "title": "Persistent chrome — 56px bar, scope switcher, stage chips, banners, ⌘K",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/Shell.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/TopBar.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/Rail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/ScopeSwitcher.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/StageChips.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/BindingChip.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/Banners.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/CommandPalette.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/Notifications.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/shell/nav.ts"
+   ],
+   "files_modify": [],
+   "screens": [
+    "The authenticated chrome on every #/ route",
+    "#/notifications"
+   ],
+   "must_do": [
+    "The top bar is 56px and never scrolls away. The current implementation is 64px — change it.",
+    "Scope breadcrumb is a real switcher reading /me bindings. Scopes the user holds no binding at are OMITTED, not greyed. A user with one binding renders a static string, not a dropdown.",
+    "StageChips renders DRAFT · TEST · PROD ONLY inside Context Product context (route matches /operations/products/:id). It must be structurally absent on Lakes, Catalogue, Graph and Atlas routes — a global stage switcher would imply a 'Draft Lake' that does not exist.",
+    "Production-source lock: when the selected stage's binding is production-classed, the chip carries a lock glyph and a persistent sub-bar reads 'TEST is reading a PRODUCTION source — read-only, masked'.",
+    "Banners render in FIXED priority: break-glass (red, org-wide) -> admin self-grant with countdown -> delegation attribution -> regulated-mode -> deprecated-version-in-use.",
+    "nav.ts exports the NINE sections (Governance is currently missing) with per-section required actions; the rail renders from /me's area matrix and a 'none' area is genuinely absent.",
+    "CommandPalette is ⌘K on every route, federated over GET /search, grouped by type, keyboard-first, with command actions rendered disabled-with-reason rather than hidden.",
+    "The persona switcher survives only when /auth/config reports dev mode, and it re-issues a real session token rather than mutating localStorage."
+   ],
+   "port_from_poc": [
+    "Preserve the existing HelixMark, the PwC wordmark placement and the footer line from src/shell/Shell.tsx."
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-03",
+   "title": "API client, SSE transport, session and capability hooks",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/api.ts",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/http.ts",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/session.ts",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/capabilities.ts",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/sse.ts",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/types.ts",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/format.ts",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/lib/upload.ts"
+   ],
+   "files_modify": [],
+   "screens": [
+    "No routes — the data layer every other task imports."
+   ],
+   "must_do": [
+    "Keep apiGet/apiPost/useApi/HelixError source-compatible with the existing src/lib/api.ts; add apiPatch, apiPut, apiDelete and apiUpload (multipart with progress).",
+    "session.ts holds a real bearer token from POST /auth/signin, refreshes it, and clears it on 401. The FIXTURE constant and the hardcoded PEOPLE map must be deleted — identities come from /auth/config in dev and from the IdP in prod.",
+    "capabilities.ts exposes useCapability(action) -> {allowed, reason} sourced from GET /me/capabilities and cached on cap_epoch. This is what <Gate> consumes.",
+    "sse.ts wraps EventSource with Last-Event-ID resume, exponential reconnect, heartbeat tolerance, and typed phase events — used by compile runs, thread streaming and job progress. It must survive a page refresh mid-run.",
+    "types.ts mirrors every backend response shape used by the flow (Connector, Connection, DiscoveredObject, Lake, Thread, Plan, PlanItem, Job, JobEvent, ReconcileProposal, Concept, Product, DevPack, ReadinessCheck, LedgerEntry).",
+    "Errors are never swallowed: HelixError carries code, reason_code, remediation, required_binding and details, and every screen renders remediation."
+   ],
+   "port_from_poc": [
+    "Preserve the existing HelixError envelope unwrapping and the useApi hook shape from src/lib/api.ts."
+   ],
+   "depends_on": []
+  },
+  {
+   "id": "FE-04",
+   "title": "Public landing + sign-in + access-denied",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/public/Landing.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/public/PublicShell.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/public/sections.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/auth/SignIn.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/auth/StepUp.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/auth/Denied.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/ (public landing)",
+    "#/signin",
+    "#/stepup",
+    "#/denied?reason=&required="
+   ],
+   "must_do": [
+    "Full PwC enterprise SaaS look: the pwc-cover gradient, the ITC Charter/Georgia display face, the wordmark, and the existing assets in src/assets/pwc-full/. Zero radius plus flat tint and hairlines is the PwC print rule — the landing may use the softer product voice but must read as PwC.",
+    "Landing states the three claims plainly: sources are read in place and never copied; meaning is governed, not inferred at query time; every answer is in the Decision Ledger. No invented customer logos, no fabricated metrics, no fake testimonials.",
+    "SignIn: SSO primary, dev identity chooser only when GET /auth/config reports it, no password field in prod mode. Post-signin routes per persona (creator -> #/lakes, reviewer -> #/work, admin -> #/dashboard, consumer -> #/copilot).",
+    "Denied is a first-class SCREEN: which binding would be required, at which scope, and a request-access route as the primary action. Valid-but-foreign ids render the uniform 404 shape instead.",
+    "The public shell must render with no authenticated API call — a signed-out visitor must never see a network error."
+   ],
+   "port_from_poc": [],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-05",
+   "title": "Router, route guards, and system states",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/App.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/routes.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/main.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/system/NotFound.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/system/ErrorBoundary.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/system/RouteGuard.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "Every route's wiring; #/404"
+   ],
+   "must_do": [
+    "Declare all NINE sections including Governance, which currently has no route and no page — every Governance screen in the spec is presently unreachable.",
+    "EVERY detail view is a route with a URL: a run, an approval, a plan, a proposal, a concept, a connection test, a ledger entry. Dialogs are for confirmations only.",
+    "RouteGuard checks the route's required action against /me/capabilities and redirects to #/denied with the reason — guard the route, not the link. Hiding a nav item is presentation, not access control.",
+    "Preserve the existing lake cockpit tab paths exactly (overview/compose/graph/atlas/pulse/release/playground/settings) — they already match the spec.",
+    "This task owns deleting the old src/pages/areas/*.tsx files once their replacements land, so no other task touches them.",
+    "Keep HashRouter (the deployment behind nginx depends on it)."
+   ],
+   "port_from_poc": [
+    "Preserve the route structure already in src/App.tsx."
+   ],
+   "depends_on": [
+    "FE-02"
+   ]
+  },
+  {
+   "id": "FE-06",
+   "title": "Dashboard, first-run and status board",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/CommandCenter.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/KpiStrip.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/AttentionBand.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/PortfolioGrid.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/RightRail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/SourcesPanel.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/FirstRun.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/StageMatrix.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/dashboard/StatusBoard.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/dashboard",
+    "#/dashboard/first-run",
+    "#/dashboard/stage-matrix",
+    "#/dashboard/status"
+   ],
+   "must_do": [
+    "Band A KPI strip in two LABELLED rows — Row 1 Scale, Row 2 Health & attention. Every tile deep-links to its analytics view; the count is for acting on, the trend lives in Observability.",
+    "Band B attention cards ordered by BLAST RADIUS then AGE, never recency. One sentence, an object link, an age with SLA state, one primary button. ERRORED cards visually distinct from REJECTED.",
+    "Empty attention state is exactly one quiet line — 'Nothing needs a human right now.' Never celebratory: this is a safety surface.",
+    "Band C portfolio grid: one row per Lake (a Lake has NO stages — one row, no stage columns), with products nested INLINE beneath showing Test candidate and Prod version with warm-version dots and hollow 'not bound' chips where nothing is cut.",
+    "The Connected sources panel sits under the literal line 'All sources are read in place — never copied.'",
+    "FirstRun IS the Command Center's empty state — when the checklist is incomplete, #/dashboard renders it rather than an empty grid.",
+    "Never invent a number. Where the API returns an empty collection the tile reads 0 with a 'nothing yet' affordance, not a plausible figure."
+   ],
+   "port_from_poc": [
+    "Existing src/pages/areas/Dashboard.tsx layout ideas."
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-07",
+   "title": "Catalogue — connectors, connection wizard, connection detail, documents",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/CatalogueHub.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/ConnectorCatalogue.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/ConnectionsBoard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/ConnectionWizard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/steps/StepSourceType.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/steps/StepAuth.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/steps/StepTest.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/steps/StepScope.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/steps/StepUsageScoping.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/steps/StepFiles.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/ConnectionDetail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/DiscoveredObjects.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/TestDiagnostic.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/DriftReview.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/DocumentSource.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/catalogue/FreshnessBoard.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/catalogue",
+    "#/catalogue/connectors",
+    "#/catalogue/connections",
+    "#/catalogue/connections/new",
+    "#/catalogue/connections/:id",
+    "#/catalogue/connections/:id/objects",
+    "#/catalogue/connections/:id/test/:testId",
+    "#/catalogue/connections/:id/drift",
+    "#/catalogue/connections/:id/documents",
+    "#/catalogue/freshness"
+   ],
+   "must_do": [
+    "The wizard's Test step is BLOCKING: Next stays disabled until the test returns ok AND read_only_verified. A failure navigates to the shareable diagnostic route with the classified cause and a copy-ready GRANT script — never a red toast.",
+    "Usage scoping across lakes happens AT CREATION. A connection is not lake-scoped; filing it under Lakes would imply it belongs to one, which is the mistake usage scoping exists to prevent.",
+    "The files branch (StepFiles) supports drag-drop folder upload with progress, per-file extraction preview, and an explicit list of unreadable files by name.",
+    "Credentials are write-only in the UI: after save the field renders as a custodian + rotation-state row, never as a masked value that could be re-read.",
+    "Package-type filter chips on the connector catalogue; per-connector capability matrix with an HONEST freshness tier, never rounded up.",
+    "The connections board answers the fleet question 'which connections are unhealthy across all lakes' — amber/red for paused, failing and credential-expiring."
+   ],
+   "port_from_poc": [
+    "backend/app/api/datasources.py browser folder-upload UX",
+    "Existing src/pages/areas/Catalogue.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-08",
+   "title": "Lake portfolio + cockpit shell + overview / pulse / release / settings",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/LakePortfolio.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/LakeCockpit.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/NewLakeDialog.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabOverview.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabPulse.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabRelease.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabSettings.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/SummarySidebar.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/lakes",
+    "#/lakes/:lakeId (overview)",
+    "#/lakes/:lakeId/pulse",
+    "#/lakes/:lakeId/release",
+    "#/lakes/:lakeId/settings"
+   ],
+   "must_do": [
+    "Object header carries the version chip plus lifecycle state (e.g. 'v1.3 · Active'), scope breadcrumb, owner/steward and sensitivity chip.",
+    "Eight tabs render as LENSES on one object, not destinations. No stage selector anywhere on a Lake route.",
+    "Summary sidebar with counts: concepts · rules · metrics · files · owners.",
+    "Lake state uses the one state vocabulary; in-flight job badges deep-link into the Job & Run Console.",
+    "The portfolio is the Creator's landing screen with the last-opened cockpit pinned at the top.",
+    "New Lake is the one legitimate dialog — a confirmation-shaped create, not a wizard."
+   ],
+   "port_from_poc": [
+    "Existing src/pages/lake/LakePortfolio.tsx, LakeCockpit.tsx, TabOverview.tsx, TabPulse.tsx, TabRelease.tsx, TabSettings.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-09",
+   "title": "Compose — Autopilot brief, plan review, compile stream, mediation, memory",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabCompose.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/Brief.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/SourcePicker.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/PlanReview.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/PlanItemCard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/WillNotDo.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/CompileRun.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/PhaseChecklist.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/Mediation.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/ProposalCard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/Thread.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/MemoryRail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/compose/DecisionLog.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/lakes/:lakeId/compose",
+    "#/lakes/:lakeId/compose/brief",
+    "#/lakes/:lakeId/compose/plan/:planId",
+    "#/lakes/:lakeId/compose/run/:runId",
+    "#/lakes/:lakeId/compose/run/:runId/reconcile",
+    "#/lakes/:lakeId/compose/thread",
+    "#/lakes/:lakeId/compose/history"
+   ],
+   "must_do": [
+    "THIS TASK CARRIES THE USER'S CENTRAL DEMAND — Autopilot ON with HITL and memory. Nothing here may auto-advance past a gate.",
+    "Brief: conversational intake with inline file attach, voice optional, source multi-select from usage-scoped connections. No machine write on submit — it produces a plan.",
+    "PlanReview: per-item accept / edit / drop; deterministic items visually distinct from model-proposed ones; an explicit 'Will NOT do' block; open questions; reconciliation findings shown WITH their measured evidence and n. Approve sends expected_version and handles the mismatch by re-rendering the diff, not by overwriting.",
+    "CompileRun: SSE narration tied back to plan items, per-phase checklist, and the literal line 'This continues if you close this page.' A refresh resumes from Last-Event-ID.",
+    "Mediation: proposal cards with both sub-ontology nodes side by side, evidence, confidence, and FOUR buttons — map / keep distinct / reject / park. No 'accept all' control. Resume stays disabled while unresolved > 0 and shows why.",
+    "MemoryRail: what the Autopilot remembers about this lake, by kind, with an as-of control so 'what did we decide in August' is answerable, and a pin action.",
+    "Every Autopilot-authored change renders its actor as 'Maya (via Autopilot)' via <Attribution>.",
+    "Mediation and PlanReview are ROUTES, not modals — they must be linkable at 3 a.m."
+   ],
+   "port_from_poc": [
+    "backend/app/services.py compile_datasource_events narration UX",
+    "Existing src/pages/lake/TabCompose.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-10",
+   "title": "Atlas — faceted browse, structured editors, provenance, queues",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabAtlas.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/Facets.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/ConceptList.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/ConceptDetail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/EditorTerm.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/EditorMetric.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/EditorRule.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/EditorEntity.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/DocumentViewer.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/Provenance.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/BulkConsole.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/Certification.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/Ownership.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/atlas/Glossary.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/lakes/:lakeId/atlas",
+    "#/lakes/:lakeId/atlas/concepts/:conceptId",
+    "#/lakes/:lakeId/atlas/documents/:documentId",
+    "#/lakes/:lakeId/atlas/bulk",
+    "#/lakes/:lakeId/atlas/certification",
+    "#/lakes/:lakeId/atlas/ownership",
+    "#/glossary"
+   ],
+   "must_do": [
+    "Faceted browse over type, owner, steward, certification, sensitivity, source, freshness; virtualized list with multi-select that survives 50k concepts.",
+    "Structured editors, one per type. YAML is storage, never UI — the Rendered/Source toggle exists but Rendered is always the default.",
+    "The save button reads 'Propose change' or 'Save' based on GET /atlas/concepts/:lakeId/load-bearing — never guessed client-side.",
+    "Metric editor is a formula builder over GROUNDED source columns with a live computed preview, not a free-text box.",
+    "DocumentViewer is side-by-side: source document pane beside the extracted concept pane, with the page region highlighted. Corrections are made on the EXTRACTION, never by retyping the document.",
+    "Provenance panel answers 'which system said this' on every concept: source system, object, column or page, capture time, and the authoring chain with dual attribution.",
+    "Every AI-authored concept shows an unverified badge and a verify action; editing a verified concept warns that it will return to unverified.",
+    "Glossary is the Consumer's reading face: zero YAML, zero jargon, no lake or plane vocabulary, with Endorse and Flag controls."
+   ],
+   "port_from_poc": [
+    "backend/app/okf/* concept shape",
+    "Existing src/pages/lake/TabAtlas.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-11",
+   "title": "Graph — neighbourhood canvas, lenses, violations, impact",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabGraph.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/Canvas.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/LensPicker.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/FocusPicker.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/Violations.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/Impact.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/TypeRegistry.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/AsOf.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/graph/Inferences.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/lakes/:lakeId/graph",
+    "#/lakes/:lakeId/graph/violations",
+    "#/lakes/:lakeId/graph/impact/:conceptId",
+    "#/lakes/:lakeId/graph/types",
+    "#/lakes/:lakeId/graph/inferences"
+   ],
+   "must_do": [
+    "Neighbourhood-first, always: pick a focus concept and expand 2-3 curated hops. Never attempt a full-graph render — a 50k-node draw is the failure this design exists to avoid.",
+    "Lens state lives in the URL (?lens=ownership|freshness|sensitivity|certification|conflicts&asOf=) so a view is shareable.",
+    "Conflict lens draws unresolved reconciliation proposals on the graph, each opening its mediation decision route.",
+    "As-of banner makes a non-current state unmistakable and disables all edit affordances.",
+    "Inference proposals render with the inference chain and provenance; accept/reject only — the API auto-applies nothing and the UI must not imply it could.",
+    "Violations list is grouped by rule with blocking vs advisory severity and a fix-in-place link to the concept editor."
+   ],
+   "port_from_poc": [
+    "Existing src/pages/lake/TabGraph.tsx (519 lines, already wired to the neighbourhood API — extend rather than replace)"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-12",
+   "title": "Operations — products, Dev product detail, Dev release, runs console",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/OperationsHome.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/ProductList.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/ProductWizard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/SelectorBuilder.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/ProductDetail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/TabDevPack.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/TabEvaluate.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/TabConsume.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/DevRelease.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/ReadinessPanel.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/RunConsole.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/RunDetail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/VersionHistory.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/operations/SourceBindings.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/operations",
+    "#/operations/products",
+    "#/operations/products/new",
+    "#/operations/products/:productId",
+    "#/operations/products/:productId/dev-release",
+    "#/operations/products/:productId/versions",
+    "#/operations/products/:productId/source-bindings",
+    "#/operations/runs",
+    "#/operations/runs/:runId"
+   ],
+   "must_do": [
+    "THIS TASK DELIVERS THE FLOW'S DESTINATION — the Context Product made in Dev.",
+    "ProductDetail is the ONLY place the stage selector appears. DRAFT is the live Lake compile; TEST and PROD render as 'not cut yet' with the freeze action DISABLED carrying its deny reason, never hidden.",
+    "Evaluate and Consume are TABS ON THE PRODUCT OBJECT — testing and sharing live on the thing, not in separate pages.",
+    "Publish and Share are TWO buttons, never one 'go live' action. Publishing changes content state; sharing changes audience; they carry separate approval routes.",
+    "TabDevPack shows the compiled briefing pack with its token count framed as 'a few thousand tokens of approved meaning, not the whole database', the approved metrics as chips, and the manifest digest.",
+    "ReadinessPanel renders per-check pass / advisory / blocked / ERRORED with errored visually distinct — 'the gate could not run' must never read like a quality verdict. Blocking checks cannot be acknowledged away; advisory ones require an explicit reason.",
+    "RunConsole is a routable list (never a modal) filterable by type, lake, product and state, with per-run step checklist, logs, retry and cost.",
+    "SelectorBuilder previews exactly what resolves, including what was excluded by sensitivity and why."
+   ],
+   "port_from_poc": [
+    "backend/app/compiler.py briefing-pack output shape",
+    "backend/app/api/products.py publish gate mechanic",
+    "Existing src/pages/areas/Operations.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-13",
+   "title": "My Work — unified inbox, approvals, steward queue, proposals",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/Inbox.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/Approvals.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/ApprovalDetail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/StewardQueue.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/ConflictCard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/Proposals.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/ProposalDetail.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/DriftQueue.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/MyAccess.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/work/HandoverQueue.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/work",
+    "#/work/approvals",
+    "#/work/approvals/:approvalId",
+    "#/work/steward",
+    "#/work/steward/conflicts/:conflictId",
+    "#/work/proposals",
+    "#/work/proposals/:proposalId",
+    "#/work/drift",
+    "#/work/access",
+    "#/work/handover"
+   ],
+   "must_do": [
+    "One merged queue with source badges and SLA countdowns; Claim is the primary action because it is a ROLE queue, not per-person assignment.",
+    "ApprovalDetail shows a SEMANTIC diff (never a text diff), the blast-radius preview with owners, the policy snapshot and bound-to digest with a staleness banner when the digest drifted, and the maker-not-checker verification line.",
+    "Mandatory reason on every decision; the decision is written to the Ledger and the view auto-advances to the next item.",
+    "ProposalDetail carries the AI pre-review brief at the top — draft by AI, decide by human — and approve-to-merge produces ONE batched ledger entry.",
+    "My Work is the Reviewer's landing screen, not a dashboard.",
+    "MyAccess lists bindings held with scope and expiry plus every capability with its machine-readable deny reason and a request-access route."
+   ],
+   "port_from_poc": [
+    "backend/app/api/governance.py change-request loop",
+    "Existing src/pages/areas/MyWork.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-14",
+   "title": "Governance (section 6, currently unreachable) + Observability",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/GovernanceHome.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/DecisionLedger.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/LedgerEntry.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/AuditExplorer.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/ChainVerify.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/ShieldConsole.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/Classification.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/governance/CompliancePosture.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/observability/ObservabilityHome.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/observability/TraceExplorer.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/observability/CostMeter.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/observability/Adoption.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/observability/LearnHealth.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/governance",
+    "#/governance/ledger",
+    "#/governance/ledger/:entryId",
+    "#/governance/audit",
+    "#/governance/chain-verify",
+    "#/governance/shield",
+    "#/governance/classification",
+    "#/governance/compliance",
+    "#/observability",
+    "#/observability/traces",
+    "#/observability/cost",
+    "#/observability/adoption",
+    "#/observability/learn"
+   ],
+   "must_do": [
+    "Governance is a SEPARATE section from Observability, deliberately. Observability asks 'why was this slow' from sampled traces; Governance asks 'why was this allowed' from the total-coverage hash-chained ledger. A ledger.read holder sees Governance and nothing else — every write affordance is structurally ABSENT, not disabled.",
+    "LedgerEntry deep-links to Trace Explorer in ONE direction only. A dangling trace renders 'trace expired' honestly; trace-to-ledger must always resolve.",
+    "ChainVerify walks the hash chain via GET /ledger/verify and reports WHERE it broke, not merely that it did.",
+    "Every ledger row renders its actor with dual attribution.",
+    "Classification surfaces the tenant classification rules from BE-03 — the screen that proves nothing is hardcoded.",
+    "A Reproduce-in-Playground action on a ledger entry, pinned to that entry's version and sidecar snapshot."
+   ],
+   "port_from_poc": [
+    "backend/app/api/analytics.py Context Trust score presentation",
+    "Existing src/pages/areas/Observability.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-15",
+   "title": "Copilot + Playground (the consumer and testing surfaces)",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/copilot/Copilot.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/copilot/GovernedContextPanel.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/copilot/AnswerCard.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/copilot/SuggestedQuestions.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/playground/Playground.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/playground/ActingIdentity.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/playground/MaskedPanel.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/playground/AbDemo.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/lake/TabPlayground.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/copilot",
+    "#/lakes/:lakeId/playground",
+    "#/operations/products/:productId/playground"
+   ],
+   "must_do": [
+    "The Playground is a LENS, never top-level: it appears as a tab on the Lake Cockpit, as a tab on Product Detail, and from a ledger entry via Reproduce in Playground.",
+    "The acting-identity selector runs the question through that grant's masking, row filters and stage pinning. It must never default to 'as yourself' — testing as yourself proves nothing.",
+    "MaskedPanel states what was masked FROM the acting identity, not merely omits it.",
+    "Copilot acts as YOU and shows the answer; the Playground acts as a CHOSEN CONSUMER and shows what was withheld. Same door, different job — the two screens must not converge.",
+    "GovernedContextPanel shows the compiled briefing pack with its token count, the approved metrics available to this consumer as chips, and the product version answering.",
+    "Every answer carries its ledger_id and a one-click thumbs up/down with an optional note keyed to it.",
+    "AbDemo renders the same question answered by a context-free agent and a Gateway-grounded agent side by side with reasoning traces visible — this doubles as the sales artifact."
+   ],
+   "port_from_poc": [
+    "backend/app/talk.py answer-with-citations shape",
+    "Existing src/pages/lake/TabPlayground.tsx and src/pages/areas/Copilot.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  },
+  {
+   "id": "FE-16",
+   "title": "Administration — scopes, users, bindings, service accounts, org settings",
+   "files_create": [
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/AdminHome.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/ScopeExplorer.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/Users.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/BindingEditor.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/CapabilityGrants.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/ServiceAccounts.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/Workspaces.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/OrgSettings.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/ApprovalPolicy.tsx",
+    "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/src/pages/administration/Idp.tsx"
+   ],
+   "files_modify": [],
+   "screens": [
+    "#/administration",
+    "#/administration/scopes",
+    "#/administration/users",
+    "#/administration/users/:userId/bindings",
+    "#/administration/capabilities",
+    "#/administration/service-accounts",
+    "#/administration/workspaces",
+    "#/administration/org",
+    "#/administration/approval-policy",
+    "#/administration/idp"
+   ],
+   "must_do": [
+    "Service accounts are registered HERE, not in Operations: who exists is Administration, what they may read is Operations. Grants held by an account link OUT to Operations.",
+    "A role binding attaches to a person; a grant attaches to a product. The two editors must never be merged.",
+    "BindingEditor: persona picker (six closed personas) + scope picker + optional time-box + mandatory reason, with a revoke effect preview.",
+    "Capability grants (ledger.read, content.read) are not role bindings — no persona, mandatory expiry, second-admin approval, visible countdown.",
+    "Approval policy floors render IMMUTABLE — the platform floors cannot be expressed away.",
+    "Client secrets are shown once; reveal requires step-up; the UI never re-displays a stored secret."
+   ],
+   "port_from_poc": [
+    "Existing src/pages/areas/Administration.tsx"
+   ],
+   "depends_on": [
+    "FE-01",
+    "FE-03"
+   ]
+  }
+ ],
+ "design_system": {
+  "source_of_truth": "/c/Users/durej/Downloads/Helix/contextlayer/helix/frontend/tailwind.config.js — already measured from the PwC Office theme (ppt/theme/theme2.xml) and the PwC India playbook. Do NOT invent new colours; extend only where noted.",
+  "rules": [
+   "The interface never enforces, it reflects. A control you may not use renders DISABLED with its machine-readable deny reason beside it — never hidden. A missing button reads as a broken product; a disabled one teaches the rule.",
+   "Access Denied is a first-class screen naming the binding you would need, with a request-access route.",
+   "Every detail view is a route. Dialogs are for confirmations and nothing else. The moment a dialog needs tabs, it was always a page.",
+   "One name per thing across nav label, route, directory and permission key.",
+   "Rendered/Source toggle on all markdown; Rendered is always the default. YAML is storage, never UI.",
+   "Never invent a number. An empty collection renders as an explicit nothing-yet state, not a plausible figure.",
+   "#FD5108 is the logo swoosh ONLY — never a UI fill, never a text colour (3.30:1, fails AA)."
+  ],
+  "color_tokens": {
+   "brand": {
+    "50": "#FFF4ED",
+    "100": "#FFE8D4",
+    "200": "#FFCDA8",
+    "300": "#F9A973",
+    "400": "#F47B3C",
+    "500": "#D04A02 — PRIMARY, 4.50:1 on white",
+    "600": "#B03E02 — hover, links, small text, 5.94:1",
+    "700": "#8F3202",
+    "800": "#6E2701",
+    "900": "#4D1B01"
+   },
+   "pwc": {
+    "tangerine": "#D04A02",
+    "tangerine-700": "#B03E02",
+    "logo": "#FD5108 (logo only)",
+    "red": "#E0301E",
+    "orange": "#EB8C00",
+    "yellow": "#FFB600",
+    "rose": "#DB536A",
+    "grey": "#7D7D7D",
+    "charcoal": "#2D2D2D",
+    "sand": "#F5F2EF"
+   },
+   "ink": {
+    "200": "#dcdfe3",
+    "300": "#bdc2c9",
+    "400": "#969ca5",
+    "500": "#697079",
+    "600": "#4d5560",
+    "700": "#383f48",
+    "800": "#23272e",
+    "900": "#14171c"
+   },
+   "paper": {
+    "50": "#fafafb",
+    "100": "#f2f2f5",
+    "200": "#e8e8ed",
+    "page": "#f7f7f9",
+    "DEFAULT": "#ffffff"
+   },
+   "semantic": {
+    "ok": "#1F7A6C",
+    "warn": "#B26A00",
+    "danger": "#C42618",
+    "info": "#5B6472"
+   },
+   "stage": {
+    "dev": "#7D7D7D — DRAFT chip, neutral",
+    "test": "#B26A00 — TEST chip, amber",
+    "prod": "#1F3A5F — PROD chip, deep blue with a solid rule tinting the page edge"
+   }
+  },
+  "typography": {
+   "serif": "\"ITC Charter Com\", Charter, Georgia, Cambria, serif — display lines only",
+   "sans": "\"Helvetica Neue LT Pro\", \"Helvetica Neue\", Inter, Arial, system-ui — brand-sanctioned, PwC's Office theme sets both majorFont and minorFont to Arial",
+   "display": "same stack as sans",
+   "mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo — ids, digests, scope paths, chips",
+   "body_size": "14.5px",
+   "body_leading": "1.5 — a measurement from PwC print (11pt on a 16.5pt baseline), not a preference",
+   "letter_spacing": "tightest: -0.018em on headings",
+   "eyebrow": "11px, uppercase, tracking 0.14em, ink-400"
+  },
+  "shadows": {
+   "card-soft": "0 1px 0 rgba(20,23,28,0.02), 0 8px 24px -20px rgba(20,23,28,0.12)",
+   "card-flat": "0 1px 2px rgba(20,23,28,0.03)",
+   "card-light": "0 1px 2px rgba(20,23,28,0.03), 0 12px 34px -26px rgba(20,23,28,0.14)",
+   "card-hover": "0 1px 2px rgba(20,23,28,0.04), 0 22px 48px -28px rgba(80,40,10,0.24)",
+   "glow": "0 1px 2px rgba(20,23,28,0.04), 0 20px 60px -22px rgba(208,74,2,0.24)",
+   "overlay": "0 8px 24px rgba(3,4,4,.14), 0 0 0 1px rgba(20,23,28,0.07)"
+  },
+  "gradients": {
+   "pwc-cover": "linear-gradient(115deg,#FEDBE0 0%,#FEAA87 45%,#FFFFFF 100%) — the landing hero",
+   "brand-sheen": "linear-gradient(115deg,#D04A02 0%,#EB8C00 55%,#FFB600 100%) — the Helix mark and avatars only"
+  },
+  "geometry": {
+   "chrome_height": "56px — the top bar, never scrolls away (current code is 64px; change it)",
+   "rail_width": "252px",
+   "content_max_width": "1360px",
+   "radius": "md 6px chips · lg 8px buttons · xl 12px tight panels · 2xl 16px panels · 4xl 32px hero",
+   "hairline": "border-ink-900/[0.06] structural, /[0.07] panels, /[0.10] interactive",
+   "focus_ring": "2px solid #d04a02, offset 2px",
+   "grid_gutter": "16px mobile, 24px desktop"
+  },
+  "motion": {
+   "fade-up": "380ms cubic-bezier(0.16,1,0.3,1)",
+   "float": "7s ease-in-out infinite — decorative art only",
+   "shimmer": "1.6s infinite — skeletons",
+   "transition_default": "150ms for interactive, 200ms for surfaces",
+   "rule": "No motion on governance surfaces. An attention band must never animate."
+  },
+  "existing_css_classes_to_reuse": [
+   ".chip / .chip-dark / .chip-light / .chip-brand",
+   ".btn / .btn-brand / .btn-ink / .btn-light / .btn-ghost / .btn-danger",
+   ".panel / .panel-tight / .card-raised / .surface-accent",
+   ".nav-link / .nav-link-active",
+   ".subtab / .subtab-active (the 2px brand rule beneath — the signature PwC heading treatment)",
+   ".tbl thead th / .tbl tbody td",
+   ".bg-dots / .glass / .no-scrollbar / .skeleton"
+  ],
+  "component_inventory": {
+   "existing_keep": [
+    "cx",
+    "TONE",
+    "PageHeader",
+    "Section",
+    "Chip",
+    "Badge",
+    "Dot",
+    "Metric",
+    "Empty",
+    "NotBuilt",
+    "ErrorNote",
+    "Segmented",
+    "Donut",
+    "Sparkline",
+    "Loading"
+   ],
+   "new_required": [
+    "Gate — renders children disabled with the deny reason from /me/capabilities; the load-bearing access primitive",
+    "StateChip — the ONE state vocabulary: building · warm · cold · sunset(date) · quarantined(red, struck) · not bound(hollow); plus pass/advisory/blocked/ERRORED",
+    "Attribution — actor rendering; never 'Autopilot' alone, never the user alone for an agent edit",
+    "Button — variant × size × loading × disabled-with-reason",
+    "Field / FieldGroup / Select / Toggle / TokenInput / FileDrop — form primitives with inline validation",
+    "Wizard — numbered steps, blocking-step support, per-step validity, no skip-ahead past a blocking step",
+    "DataTable — virtualized, keyset-paginated, multi-select, sticky identity column, overflow-x contained",
+    "Facets — checkbox facet groups with counts",
+    "Drawer — side panel, no tabs (a drawer needing tabs is a route)",
+    "ConfirmDialog — the only dialog, with a mandatory-reason variant",
+    "JobModal — step checklist + SSE narration + 'This continues if you close this page.'",
+    "DiffView — SEMANTIC diff (frontmatter · body · links), never a text diff",
+    "Markdown — Rendered/Source toggle, Rendered default",
+    "CodeBlock — copy-ready, for grant scripts and digests",
+    "Timeline — version and event history with actor column",
+    "KpiTile — value, trend, threshold state, deep-link",
+    "AttentionCard — one sentence, object link, age with SLA state, one primary button",
+    "EvidenceBlock — measured evidence with n, for reconciliation proposals",
+    "TokenMeter — the briefing-pack token count with its framing line",
+    "ProvenanceRow — source system · object · column/page · capture time",
+    "CitationList — answer citations linking to concepts",
+    "SseConsole — monospace live narration with phase grouping",
+    "EmptyState — one quiet line, never celebratory on safety surfaces",
+    "DenyNotice — required binding, required scope, request-access route"
+   ]
+  }
+ },
+ "nine_sections": [
+  {
+   "n": 1,
+   "section": "Dashboard",
+   "question": "What is happening, and what needs a human now?",
+   "root_route": "#/dashboard",
+   "ordering": "time-ordered",
+   "routes": [
+    {
+     "route": "#/dashboard",
+     "screen": "Context Command Center (Fleet View)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/dashboard/first-run",
+     "screen": "First-Run & Getting-Started Console (also the Command Center empty state)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/dashboard/stage-matrix",
+     "screen": "Stage Matrix Board (Domain Admin default view)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/dashboard/status",
+     "screen": "Platform Status & Incident Board",
+     "priority": "P1"
+    },
+    {
+     "route": "#/dashboard/releases",
+     "screen": "Release Calendar",
+     "priority": "P2"
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "section": "My Work",
+   "question": "What is waiting for me?",
+   "root_route": "#/work",
+   "ordering": "time-ordered",
+   "routes": [
+    {
+     "route": "#/work",
+     "screen": "Unified Inbox (Reviewer's landing screen)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/work/approvals",
+     "screen": "Approvals Inbox (role queue with claim)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/work/approvals/:approvalId",
+     "screen": "Approval Request Detail (evidence view)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/work/steward",
+     "screen": "Steward Review Queue",
+     "priority": "P1"
+    },
+    {
+     "route": "#/work/steward/conflicts/:conflictId",
+     "screen": "Reconciliation Conflict Card",
+     "priority": "P1"
+    },
+    {
+     "route": "#/work/proposals",
+     "screen": "Change Proposals List",
+     "priority": "P1"
+    },
+    {
+     "route": "#/work/proposals/:proposalId",
+     "screen": "Change Proposal Detail",
+     "priority": "P1"
+    },
+    {
+     "route": "#/work/drift",
+     "screen": "Drift & Data-Quality Queue",
+     "priority": "P2"
+    },
+    {
+     "route": "#/work/handover",
+     "screen": "Handover Queue",
+     "priority": "P2"
+    },
+    {
+     "route": "#/work/access",
+     "screen": "My Access / Capabilities",
+     "priority": "P1"
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "section": "Lakes",
+   "question": "What I build — the cockpit for a domain and its products",
+   "root_route": "#/lakes",
+   "ordering": "object-ordered",
+   "routes": [
+    {
+     "route": "#/lakes",
+     "screen": "Lake Portfolio (Creator's landing screen)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId",
+     "screen": "Lake Cockpit · Overview",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/compose",
+     "screen": "Compose tab (Autopilot home)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/compose/brief",
+     "screen": "Autopilot Brief — conversational intake",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/compose/plan/:planId",
+     "screen": "Composition Plan Review — HITL GATE 1",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/compose/run/:runId",
+     "screen": "Staged Compile Execution Stream",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/compose/run/:runId/reconcile",
+     "screen": "Reconciliation Mediation Checkpoint — HITL GATE 2",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/compose/thread",
+     "screen": "Autopilot Resident Thread (with memory rail)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/compose/history",
+     "screen": "Autopilot Decision Log & Plan History",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/graph",
+     "screen": "Graph Explorer (neighbourhood-first; ?lens= and ?asOf= in the URL)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/graph/violations",
+     "screen": "Constraint Violation Report",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/graph/impact/:conceptId",
+     "screen": "Impact / Blast-Radius Explorer",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/graph/types",
+     "screen": "Ontology Type Registry",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/graph/inferences",
+     "screen": "Inference Proposals Review",
+     "priority": "P2"
+    },
+    {
+     "route": "#/lakes/:lakeId/atlas",
+     "screen": "Atlas Workbench (faceted browse)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/atlas/concepts/:conceptId",
+     "screen": "Structured Concept Editor (?edit=term|metric|rule|entity) — HITL GATE 3",
+     "priority": "P0"
+    },
+    {
+     "route": "#/lakes/:lakeId/atlas/documents/:documentId",
+     "screen": "Document Concept Side-by-Side Viewer",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/atlas/bulk",
+     "screen": "Bulk Operations Console",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/atlas/certification",
+     "screen": "Certification Manager",
+     "priority": "P2"
+    },
+    {
+     "route": "#/lakes/:lakeId/atlas/ownership",
+     "screen": "Ownership & Orphan Queue",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/pulse",
+     "screen": "Pulse — freshness, capture tier, change events",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/pulse/meaning-changes",
+     "screen": "Meaning-Change Review Queue",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/release",
+     "screen": "Release tab — golden suites, promotion entry",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/playground",
+     "screen": "Playground (a lens on the lake, never top-level)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/lakes/:lakeId/settings",
+     "screen": "Lake Settings",
+     "priority": "P1"
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "section": "Operations",
+   "question": "What I run and serve — products, releases, grants, runs",
+   "root_route": "#/operations",
+   "ordering": "object-ordered",
+   "routes": [
+    {
+     "route": "#/operations",
+     "screen": "Release Console (Ops home)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/operations/products",
+     "screen": "Product list",
+     "priority": "P0"
+    },
+    {
+     "route": "#/operations/products/new",
+     "screen": "Product Wizard + Selector Builder",
+     "priority": "P0"
+    },
+    {
+     "route": "#/operations/products/:productId",
+     "screen": "Context Product Detail — THE ONLY PLACE THE STAGE SELECTOR APPEARS",
+     "priority": "P0"
+    },
+    {
+     "route": "#/operations/products/:productId/playground",
+     "screen": "Playground tab (acting as a consumer)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/operations/products/:productId/dev-release",
+     "screen": "Dev Release readiness + publish — HITL GATE 4",
+     "priority": "P0"
+    },
+    {
+     "route": "#/operations/products/:productId/versions",
+     "screen": "Version History & Timeline",
+     "priority": "P1"
+    },
+    {
+     "route": "#/operations/products/:productId/source-bindings",
+     "screen": "Version Source-Binding Editor",
+     "priority": "P1"
+    },
+    {
+     "route": "#/operations/products/:productId/diff",
+     "screen": "Semantic Diff Viewer (?from=&to=)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/operations/runs",
+     "screen": "Job & Run Console",
+     "priority": "P0"
+    },
+    {
+     "route": "#/operations/runs/:runId",
+     "screen": "Run Detail (steps, logs, retry, cost)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/operations/promotions/:promotionId",
+     "screen": "Promotion Run Detail with gate reports",
+     "priority": "P1"
+    },
+    {
+     "route": "#/operations/grants/:grantId",
+     "screen": "Share Grant Editor / Grant Detail",
+     "priority": "P2"
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "section": "Observability",
+   "question": "Is it working?",
+   "root_route": "#/observability",
+   "ordering": "evidence-ordered",
+   "routes": [
+    {
+     "route": "#/observability",
+     "screen": "Analytics Home",
+     "priority": "P1"
+    },
+    {
+     "route": "#/observability/traces",
+     "screen": "Trace Explorer (~2% sampled, 7-30 day retention)",
+     "priority": "P2"
+    },
+    {
+     "route": "#/observability/cost",
+     "screen": "Cost & Token Meter Explorer",
+     "priority": "P1"
+    },
+    {
+     "route": "#/observability/adoption",
+     "screen": "Adoption & Consumption",
+     "priority": "P2"
+    },
+    {
+     "route": "#/observability/freshness",
+     "screen": "Freshness SLO Report",
+     "priority": "P1"
+    },
+    {
+     "route": "#/observability/readiness",
+     "screen": "Context Readiness Score",
+     "priority": "P2"
+    },
+    {
+     "route": "#/observability/learn",
+     "screen": "Learning Loop Health",
+     "priority": "P2"
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "section": "Governance",
+   "question": "Was it allowed?",
+   "root_route": "#/governance",
+   "ordering": "evidence-ordered",
+   "routes": [
+    {
+     "route": "#/governance",
+     "screen": "Governance home",
+     "priority": "P0",
+     "note": "CURRENTLY MISSING ENTIRELY from src/App.tsx — this whole section is unreachable today."
+    },
+    {
+     "route": "#/governance/ledger",
+     "screen": "Decision Ledger (total coverage, 13 months hot / 7 years WORM, hash-chained)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/governance/ledger/:entryId",
+     "screen": "Ledger Entry Detail (deep-links one-way to Trace Explorer; Reproduce in Playground)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/governance/audit",
+     "screen": "Unified Audit Explorer (the ledger.read holder's landing screen)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/governance/chain-verify",
+     "screen": "Hash-chain verification — reports WHERE it broke",
+     "priority": "P1"
+    },
+    {
+     "route": "#/governance/shield",
+     "screen": "Anti-Pattern Shield Console",
+     "priority": "P2"
+    },
+    {
+     "route": "#/governance/classification",
+     "screen": "Classification & DLP rules (proves nothing is hardcoded)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/governance/compliance",
+     "screen": "Compliance Posture",
+     "priority": "P2"
+    },
+    {
+     "route": "#/governance/evidence",
+     "screen": "Evidence & Dossier Export",
+     "priority": "P2"
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "section": "Catalogue",
+   "question": "The approved models, sources, tools and packs",
+   "root_route": "#/catalogue",
+   "ordering": "configuration",
+   "routes": [
+    {
+     "route": "#/catalogue",
+     "screen": "Catalogue Hub (Models · Sources · MCP Servers · Skills · Reference Tools)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/catalogue/connectors",
+     "screen": "Connector Catalogue",
+     "priority": "P0"
+    },
+    {
+     "route": "#/catalogue/connections",
+     "screen": "Connections Health Board",
+     "priority": "P0"
+    },
+    {
+     "route": "#/catalogue/connections/new",
+     "screen": "Guided Connection Creation Wizard (SQL and files branches)",
+     "priority": "P0"
+    },
+    {
+     "route": "#/catalogue/connections/:id",
+     "screen": "Connection Detail & Operations",
+     "priority": "P0"
+    },
+    {
+     "route": "#/catalogue/connections/:id/objects",
+     "screen": "Discovered objects with capability flags",
+     "priority": "P0"
+    },
+    {
+     "route": "#/catalogue/connections/:id/test/:testId",
+     "screen": "Connection Test Failure / Diagnostic (a route, not a toast)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/catalogue/connections/:id/drift",
+     "screen": "Schema Drift Review",
+     "priority": "P1"
+    },
+    {
+     "route": "#/catalogue/connections/:id/documents",
+     "screen": "Document Source Configuration",
+     "priority": "P0"
+    },
+    {
+     "route": "#/catalogue/connections/:id/credentials",
+     "screen": "Credentials & Secrets Panel (write-only)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/catalogue/freshness",
+     "screen": "Pulse Freshness Board (fleet)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/catalogue/exchange",
+     "screen": "Internal Context Exchange",
+     "priority": "P2"
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "section": "Administration",
+   "question": "The people, their access, identity and quotas",
+   "root_route": "#/administration",
+   "ordering": "configuration",
+   "routes": [
+    {
+     "route": "#/administration",
+     "screen": "Admin Console Home",
+     "priority": "P1"
+    },
+    {
+     "route": "#/administration/scopes",
+     "screen": "Scope & Hierarchy Explorer",
+     "priority": "P1"
+    },
+    {
+     "route": "#/administration/users",
+     "screen": "Users & Identity Directory",
+     "priority": "P1"
+    },
+    {
+     "route": "#/administration/users/:userId/bindings",
+     "screen": "Role Binding Editor",
+     "priority": "P1"
+    },
+    {
+     "route": "#/administration/capabilities",
+     "screen": "Capability Grant Editor",
+     "priority": "P2"
+    },
+    {
+     "route": "#/administration/service-accounts",
+     "screen": "Service Account Registry (who exists is Administration; what they may read is Operations)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/administration/workspaces",
+     "screen": "Domain & Workspace Management",
+     "priority": "P1"
+    },
+    {
+     "route": "#/administration/org",
+     "screen": "Organization Settings",
+     "priority": "P1"
+    },
+    {
+     "route": "#/administration/approval-policy",
+     "screen": "Approval Policy Editor (floors immutable)",
+     "priority": "P2"
+    },
+    {
+     "route": "#/administration/idp",
+     "screen": "IdP & SSO Configuration",
+     "priority": "P2"
+    },
+    {
+     "route": "#/administration/quotas",
+     "screen": "Quotas, Usage & Fair-Scheduling",
+     "priority": "P2"
+    },
+    {
+     "route": "#/administration/break-glass",
+     "screen": "Break-Glass Console & Post-Hoc Review",
+     "priority": "P2"
+    }
+   ]
+  },
+  {
+   "n": 9,
+   "section": "Copilot",
+   "question": "Ask the business a question",
+   "root_route": "#/copilot",
+   "ordering": "outside the taxonomy on purpose — Copilot is consumption, neither build nor serve nor evidence nor config",
+   "routes": [
+    {
+     "route": "#/copilot",
+     "screen": "Context Copilot with the Governed-context side panel, citations, policy actions and ledger_id",
+     "priority": "P1"
+    },
+    {
+     "route": "#/glossary",
+     "screen": "Business Glossary Face (the Consumer's landing — no lake, no plane vocabulary)",
+     "priority": "P1"
+    }
+   ]
+  },
+  {
+   "n": 0,
+   "section": "Unauthenticated + system (outside the nine)",
+   "question": "Before you are anyone",
+   "root_route": "#/",
+   "ordering": "n/a",
+   "routes": [
+    {
+     "route": "#/",
+     "screen": "Public PwC-branded product landing",
+     "priority": "P0"
+    },
+    {
+     "route": "#/signin",
+     "screen": "Sign-in / SSO",
+     "priority": "P0"
+    },
+    {
+     "route": "#/stepup",
+     "screen": "Step-up MFA challenge",
+     "priority": "P2"
+    },
+    {
+     "route": "#/denied?reason=&required=",
+     "screen": "Access Denied — first-class, names the required binding",
+     "priority": "P1"
+    },
+    {
+     "route": "#/search?q=",
+     "screen": "Federated search (⌘K overlay on every route)",
+     "priority": "P1"
+    },
+    {
+     "route": "#/notifications",
+     "screen": "Notifications & Announcements Center",
+     "priority": "P1"
+    },
+    {
+     "route": "#/404",
+     "screen": "Uniform not-found shape — used for valid-but-foreign ids so existence never leaks",
+     "priority": "P1"
+    }
+   ]
+  }
+ ],
+ "risks": [
+  "DEV IS NOT A ProductVersion. helix_product_versions carries CHECK (stage IN ('test','prod')) with the comment 'a version begins at test — there is no draft version, because Dev is the Lake itself'. The user's demand ends at 'context product finally made in Dev environment'. If an agent tries to INSERT a stage='dev' version the migration will reject it. The blueprint's answer — Dev = listing_state 'published' on the product plus a pinned dev_manifest_digest, with TEST/PROD rendered as not-yet-cut — must be followed exactly, or BE-13 and FE-12 will disagree about what 'Dev' means and the flow will not terminate.",
+  "PostgreSQL is mandatory and there is no SQLite fallback by design (config.py refuses a non-Postgres URL at import). Alembic has three revisions and main.py does NOT create tables at boot. Any agent that runs the app without `alembic upgrade head` against a real Postgres with the helix_owner/helix_app_rw role split will see every route fail confusingly. BE-16 must land before any UI task is testable end to end.",
+  "Every new table needs org_id, tenant_unique, FORCE ROW LEVEL SECURITY and a policy on current_setting('app.org_id'). A new table without RLS does not weaken the tenancy model for that table — it removes it, silently, while every other control still reports correct. This is the single highest-severity way BE-16 can fail.",
+  "The frontend currently ships a hardcoded PEOPLE map and a FIXTURE lake/workspace id in src/lib/api.ts, and identity comes from unsigned X-Helix-* headers that the backend trusts. Until BE-15 and FE-03 land together, the app is unauthenticated and any header asserts any identity. These two tasks must be treated as one unit; shipping FE-03 without BE-15 leaves a sign-in page that grants nothing.",
+  "Section 6 Governance has no route, no page and no entry in the backend's _AREA_MATRIX. Roughly a dozen spec'd screens are currently unreachable. If BE-18 and FE-14 are not both scheduled, the product ships with eight sections and a spec that says nine.",
+  "The POC's compiler parses SQL, columns and enum values out of markdown bodies with regexes that must exactly match what the connector emitted. It works until a human edits a concept, then breaks silently and the briefing pack quietly loses a metric. BE-13 must read structured frontmatter. If an agent ports compiler.py verbatim to save time, this defect ships.",
+  "The POC's shield does substring keyword matching on SQL — it false-positives on 'created_at' and is trivially bypassed with comments or CTEs. It is listed as `rewrite` for a reason. Shipping it as a security control gives a false assurance that is worse than no control.",
+  "SSE through a reverse proxy is where compile-run UX dies. The stream needs media_type text/event-stream, X-Accel-Buffering: no, a heartbeat frame, persisted job events and Last-Event-ID resume. If job progress is only yielded and never persisted (BE-09), a page refresh mid-compile loses the narration and the 'this continues if you close this page' promise becomes a lie the user can catch in one click.",
+  "Autopilot privilege escalation: capability must resolve from the REQUEST principal on every call, never from the thread owner or a cached answer keyed on a resource. app/autopilot/governance.py exists specifically to close this shape. An agent adding a new autopilot route that skips governance.resolve/check reopens it.",
+  "Domain leakage is the user's explicit demand and the hardest thing to enforce by review. Without BE-19's mechanical denylist test in CI, an agent porting POC code will reintroduce 'HR', 'hr_', 'headcount', 'cortex' or '@cortex.local' into prompts, defaults, seeds or example strings, and nobody will notice until a demo.",
+  "Frontend file ownership collisions: the sixteen FE tasks are disjoint only if the stated file lists are respected. Three files are contended by construction — src/lib/api.ts (FE-03 only), src/App.tsx (FE-05 only), src/components/ui.tsx (FE-01 only). Any other task editing them will produce a merge conflict that silently drops a screen's data layer.",
+  "The old src/pages/areas/*.tsx files are replaced by directory-per-section pages. Deletion is assigned solely to FE-05. If a task deletes an areas file its replacement does not yet cover, the router loses a route and the nav points at nothing.",
+  "Scale: list_concepts has no pagination, /graph returns the whole node+edge set, and the POC's analytics loads every row into memory. A tenant with one real warehouse produces thousands of concepts on the first compile. Pagination and neighbourhood-only rendering are not polish here — they are the difference between a working demo and a hung browser.",
+  "Cost: profiling and sampling a real warehouse is a bill, not a load problem. Connection.max_bytes_scanned_per_run and dry_run_before_profile already exist in the model; if BE-01 ships _sample_values without honouring them, the first customer connection can produce a four-figure spend, which is a churn event.",
+  "The model service on :8001 and the control plane on :8007 do not exist yet — both are stubbed. Every LLM-dependent step (plan drafting, document summarisation, answer synthesis) must have a deterministic fallback that produces a complete, if plainer, result. If any step hard-requires a model, the whole flow becomes undemonstrable the moment a key expires.",
+  "Scope creep: the spec inventory lists well over a hundred screens. The user asked for ONE end-to-end flow. Everything outside core_flow steps 1-19 is P1/P2 and must render as an honest NotBuilt state rather than a half-built page. A half-built Governance screen is worse than an absent one because it implies evidence that does not exist."
+ ]
+}

@@ -1,0 +1,71 @@
+[project]
+name = "helix-core"
+version = "0.1.0"
+description = "Context Helix · core — graph, OKF, attestation, retrieval, Atlas, Autopilot, Connect, Pulse, Learn"
+requires-python = ">=3.11"
+
+# ---------------------------------------------------------------------------
+#  sqlmodel is FORBIDDEN as a dependency of this unit, and that is load-bearing
+#  rather than stylistic.
+#
+#  AgentCore calls SQLModel.metadata.create_all() at boot, from whatever models
+#  were imported into that process. `include_object` is an Alembic hook and has
+#  NO effect on create_all. So the Alembic filter and the private MetaData()
+#  defend DIFFERENT doors, and a reader who implements one and believes they
+#  are covered is wrong:
+#
+#    * include_object (see alembic/env.py) guards the migration AUTOGENERATOR
+#    * a private MetaData() on our own DeclarativeBase guards create_all
+#
+#  tests/conformance/test_no_sqlmodel.py fails the build if this package, or
+#  anything it imports, can reach sqlmodel.
+# ---------------------------------------------------------------------------
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0.30",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3.6",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.3",
+    "PyYAML>=6.0.1",
+    "python-multipart>=0.0.9",
+    "sse-starlette>=2.1",
+    "redis>=5.0",
+    "httpx>=0.27",
+    "python-dateutil>=2.9",
+    # document ingest (one pipeline, many doors)
+    "pypdf>=4.0",
+    "openpyxl>=3.1",
+    # LLM access is via the platform model-service; the provider SDK is used
+    # only by the local stub that stands in for it until :8001 exists.
+    "openai>=1.40",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "anyio>=4.4",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = [
+    "conformance: structural assertions that fail the build, not the feature",
+    "requires_db: needs a live PostgreSQL with the helix_ lineage applied",
+    "graph: concepts, edges, the type registry and the ontology catalogue",
+    "pulse: change capture and the derivation loop",
+    "rules: executable decision rules and their evaluator",
+    "gateway: the consumption door — identity, scopes, masking, metering",
+    "okf: Open Knowledge Format reader, writer, conformance and health",
+]

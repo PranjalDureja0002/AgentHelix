@@ -1,0 +1,16 @@
+FORTIS HOSP-02 — CLINICAL NOTE
+Visit      : VIS-500233
+Patient    : Anita Desai (MRN-2017-000212)
+Date       : 02 April 2026
+Consultant : Dr Leela Menon, Endocrinology
+Department : Internal Medicine
+
+Impression : Type 2 diabetes with hyperglycaemia (E11.65)
+
+Investigations:
+  - Fasting Blood Sugar: 248.0 mg/dL (ref 70-100)  *ABNORMAL*
+  - HbA1c: 9.4 % (ref 4.0-5.6)  *ABNORMAL*
+
+Admitted for 3 days.
+
+Plan: as per departmental protocol. Review as scheduled.

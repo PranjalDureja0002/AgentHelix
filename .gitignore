@@ -22,9 +22,14 @@ backend/data/
 *.webm
 
 # ---- Node / frontend ----
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
+#
+# Unanchored on purpose. These were written as `frontend/node_modules/`, which
+# git anchors to THIS directory — so `helix/frontend/node_modules` was never
+# matched and 12,017 dependency files were staged for commit alongside 430
+# files of actual source.
+node_modules/
+dist/
+.vite/
 
 # ---- Env / secrets ----
 .env
@@ -38,3 +43,6 @@ frontend/.env
 Thumbs.db
 .idea/
 *.log
+
+# The MedAssist walk writes a live access token and client secret here.
+fixtures/medassist_agent/

@@ -1,0 +1,88 @@
+# Local development stack.
+#
+# The database is deliberately NOT here by default: PostgreSQL is the one piece
+# that must match production behaviour, and the reference dev target is either
+# a local postgres+pgvector container (uncomment below) or Neon, whose pooled
+# endpoint is PgBouncer in transaction mode — the same topology production runs.
+#
+# Everything else is local because there is no reason for it not to be.
+
+services:
+  # ---------------------------------------------------------------------- #
+  #  PostgreSQL 16 + pgvector.
+  #
+  #  Uncomment to run fully offline. Note General Purpose behaviour matters:
+  #  the Burstable tier in production disables the built-in PgBouncer, and the
+  #  natural workaround — a session-mode pooler — leaks app.org_id across
+  #  recycled backends. That is a cross-tenant read every other control reports
+  #  as correct, which is why the tenancy conformance suite asserts it.
+  # ---------------------------------------------------------------------- #
+  # postgres:
+  #   image: pgvector/pgvector:pg16
+  #   environment:
+  #     POSTGRES_USER: helix_owner
+  #     POSTGRES_PASSWORD: helix_dev
+  #     POSTGRES_DB: helix
+  #   ports: ["5432:5432"]
+  #   volumes: ["helix-pg:/var/lib/postgresql/data"]
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U helix_owner -d helix"]
+  #     interval: 5s
+  #     retries: 10
+
+  # ---------------------------------------------------------------------- #
+  #  Valkey — cache only. NOTHING authoritative.
+  #
+  #  That constraint is what turns a cache flush from a disaster into a blip.
+  #  Every key carries a hard product prefix, built in one function with a test
+  #  guarding it, because on a shared instance an unauthenticated flush endpoint
+  #  elsewhere in the estate can wipe this one.
+  # ---------------------------------------------------------------------- #
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------------- #
+  #  MinIO — S3-compatible object storage.
+  #
+  #  Uploaded briefs, spilled tool results, exported bundles. Flat prefixes
+  #  only: production uses Azure Blob, and a hierarchical-namespace-exclusive
+  #  API here would be a portability trap discovered at deployment.
+  # ---------------------------------------------------------------------- #
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: helix
+      MINIO_ROOT_PASSWORD: helix_dev_secret
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["helix-minio:/data"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      retries: 5
+
+  # ---------------------------------------------------------------------- #
+  #  Gitea — per-lake context git.
+  #
+  #  A build, not a buy: thousands of tenant-scoped repositories with signed
+  #  tags is not something a hosted forge offers on sane terms.
+  # ---------------------------------------------------------------------- #
+  gitea:
+    image: gitea/gitea:1.22
+    environment:
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__server__ROOT_URL: http://localhost:3300/
+      GITEA__server__HTTP_PORT: "3000"
+    ports: ["3300:3000"]
+    volumes: ["helix-gitea:/data"]
+
+volumes:
+  helix-pg:
+  helix-minio:
+  helix-gitea:

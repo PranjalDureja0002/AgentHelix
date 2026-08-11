@@ -1,0 +1,15 @@
+FORTIS HOSP-01 — CLINICAL NOTE
+Visit      : VIS-500140
+Patient    : Rahul Sharma (MRN-2019-000145)
+Date       : 24 February 2026
+Consultant : Dr Sanjay Bose, Neurology
+Department : Neurology
+
+Impression : Benign neoplasm of brain, supratentorial (D33.0)
+
+Investigations:
+  - Haemoglobin: 13.8 g/dL (ref 13.0-17.0)
+
+Admitted for 6 days.
+
+Plan: as per departmental protocol. Review as scheduled.

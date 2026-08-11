@@ -1,0 +1,10 @@
+FORTIS HOSP-02 — CLINICAL NOTE
+Visit      : VIS-500207
+Patient    : Anita Desai (MRN-2017-000212)
+Date       : 19 January 2026
+Consultant : Dr Leela Menon, Endocrinology
+Department : Internal Medicine
+
+Impression : Type 2 diabetes mellitus without complications (E11.9)
+
+Plan: as per departmental protocol. Review as scheduled.
